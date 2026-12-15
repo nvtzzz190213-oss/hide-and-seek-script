@@ -1,5 +1,5 @@
--- [[ CHEESE ESCAPE HUB v6.0 - MODERN PRO UI (Mobile + Tiếng Việt) ]]
--- Tự chứa 100% (Không cần thư viện ngoài) | Delta Executor
+-- [[ CHEESE ESCAPE HUB v6.1 - MODERN PRO UI (Fix Mobile + Thu Nhỏ + Chỉnh Cỡ) ]]
+-- Tự chứa 100% | Delta Executor | Tiếng Việt
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -9,20 +9,19 @@ local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 local LocalPlayer = Players.LocalPlayer
 
--- Xóa GUI cũ nếu chạy lại
 local playerGui = LocalPlayer:WaitForChild("PlayerGui", 5)
 if playerGui and playerGui:FindFirstChild("CheeseEscapeMenu") then
     playerGui.CheeseEscapeMenu:Destroy()
 end
 
--- ===== BẢNG MÀU HIỆN ĐẠI =====
+-- ===== MÀU SẮC =====
 local Theme = {
     Bg        = Color3.fromRGB(13, 16, 23),
     Panel     = Color3.fromRGB(20, 25, 36),
     Card      = Color3.fromRGB(28, 34, 48),
     CardHover = Color3.fromRGB(36, 44, 62),
-    Accent    = Color3.fromRGB(88, 166, 255), -- Xanh cyan hiện đại
-    Accent2   = Color3.fromRGB(138, 92, 255), -- Tím neon
+    Accent    = Color3.fromRGB(88, 166, 255),
+    Accent2   = Color3.fromRGB(138, 92, 255),
     Success   = Color3.fromRGB(46, 204, 113),
     Danger    = Color3.fromRGB(231, 76, 60),
     Gold      = Color3.fromRGB(255, 205, 60),
@@ -31,7 +30,7 @@ local Theme = {
     Stroke    = Color3.fromRGB(48, 58, 80)
 }
 
--- ===== TRẠNG THÁI HỆ THỐNG =====
+-- ===== TRẠNG THÁI =====
 local State = {
     ESP_Cheese = false, ESP_Rat = false, ESP_Key = false,
     ESP_Door = false, ESP_Exit = false, ESP_Player = false,
@@ -51,52 +50,65 @@ local State = {
 local Cache = { Cheeses = {}, Rats = {}, Keys = {}, Doors = {}, Exits = {}, ESP = {} }
 local origCanCollide, flyBV, flyGyro, lastScanTime = {}, nil, nil, 0
 local lastSafeCFrame, allowTPUntil = nil, 0
-local ActiveTabName = "Tổng Quan"
 local TabFrames, TabButtons = {}, {}
 
--- ===== HÀM HỖ TRỢ NHÂN VẬT =====
 local function getChar() return LocalPlayer.Character end
 local function getHum() local c = getChar(); return c and c:FindFirstChildOfClass("Humanoid") end
 local function getHRP() local c = getChar(); return c and c:FindFirstChild("HumanoidRootPart") end
 local function isLocalPart(obj) local c = getChar(); return c and obj:IsDescendantOf(c) or false end
 local function markSelfTP() allowTPUntil = os.clock() + 0.35 end
 
--- ===== HỆ THỐNG THÔNG BÁO (TOAST) =====
-local ToastContainer -- khởi tạo sau khi có ScreenGui
+-- ===== THÔNG BÁO NỔI =====
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "CheeseEscapeMenu"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.IgnoreGuiInset = true
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.Parent = playerGui
+
+local ToastContainer = Instance.new("Frame")
+ToastContainer.Name = "Toasts"
+ToastContainer.Size = UDim2.new(0, 280, 0, 110)
+ToastContainer.Position = UDim2.new(0.5, -140, 0, 55)
+ToastContainer.BackgroundTransparency = 1
+ToastContainer.Active = false
+ToastContainer.ZIndex = 60
+ToastContainer.Parent = ScreenGui
+
 local function notify(title, msg, color)
-    if not ToastContainer then return end
     color = color or Theme.Accent
     local toast = Instance.new("Frame")
-    toast.Size = UDim2.new(1, -20, 0, 46)
+    toast.Size = UDim2.new(1, -16, 0, 44)
     toast.BackgroundColor3 = Theme.Panel
     toast.BackgroundTransparency = 0.05
+    toast.ZIndex = 61
     toast.Parent = ToastContainer
     Instance.new("UICorner", toast).CornerRadius = UDim.new(0, 10)
-    local stroke = Instance.new("UIStroke", toast)
-    stroke.Color = color; stroke.Thickness = 1.2; stroke.Transparency = 0.3
+    local st = Instance.new("UIStroke", toast)
+    st.Color = color; st.Thickness = 1.2; st.Transparency = 0.3
     local bar = Instance.new("Frame", toast)
     bar.Size = UDim2.new(0, 4, 1, -12); bar.Position = UDim2.new(0, 6, 0, 6)
     bar.BackgroundColor3 = color; bar.BorderSizePixel = 0
     Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
     local t1 = Instance.new("TextLabel", toast)
-    t1.BackgroundTransparency = 1; t1.Position = UDim2.new(0, 18, 0, 5)
-    t1.Size = UDim2.new(1, -24, 0, 18); t1.Text = title
-    t1.TextColor3 = Theme.Text; t1.Font = Enum.Font.GothamBold; t1.TextSize = 13
+    t1.BackgroundTransparency = 1; t1.Position = UDim2.new(0, 16, 0, 4)
+    t1.Size = UDim2.new(1, -22, 0, 18); t1.Text = title
+    t1.TextColor3 = Theme.Text; t1.Font = Enum.Font.GothamBold; t1.TextSize = 12
     t1.TextXAlignment = Enum.TextXAlignment.Left
     local t2 = Instance.new("TextLabel", toast)
-    t2.BackgroundTransparency = 1; t2.Position = UDim2.new(0, 18, 0, 22)
-    t2.Size = UDim2.new(1, -24, 0, 18); t2.Text = msg
-    t2.TextColor3 = Theme.SubText; t2.Font = Enum.Font.Gotham; t2.TextSize = 11
+    t2.BackgroundTransparency = 1; t2.Position = UDim2.new(0, 16, 0, 21)
+    t2.Size = UDim2.new(1, -22, 0, 17); t2.Text = msg
+    t2.TextColor3 = Theme.SubText; t2.Font = Enum.Font.Gotham; t2.TextSize = 10
     t2.TextXAlignment = Enum.TextXAlignment.Left
-    toast.Position = UDim2.new(0, 10, 0, -60)
-    TweenService:Create(toast, TweenInfo.new(0.25, Enum.EasingStyle.Quad), {Position = UDim2.new(0, 10, 0, 10)}):Play()
-    task.delay(2.4, function()
-        TweenService:Create(toast, TweenInfo.new(0.25), {Position = UDim2.new(0, 10, 0, -60), BackgroundTransparency = 1}):Play()
-        task.wait(0.25); toast:Destroy()
+    toast.Position = UDim2.new(0, 0, 0, -50)
+    TweenService:Create(toast, TweenInfo.new(0.22), {Position = UDim2.new(0, 0, 0, 4)}):Play()
+    task.delay(2.2, function()
+        TweenService:Create(toast, TweenInfo.new(0.22), {Position = UDim2.new(0, 0, 0, -50), BackgroundTransparency = 1}):Play()
+        task.wait(0.22); toast:Destroy()
     end)
 end
 
--- ===== QUÉT VẬT THỂ =====
+-- ===== QUÉT MAP & ESP =====
 local function hasKW(name, kws)
     local n = name:lower()
     for _, k in ipairs(kws) do if n:find(k, 1, true) then return true end end
@@ -130,7 +142,6 @@ local function scanWorld()
     lastScanTime = os.clock()
 end
 
--- ===== ESP + KHOẢNG CÁCH =====
 local function removeESP(ad)
     local e = Cache.ESP[ad]
     if e then
@@ -147,15 +158,14 @@ end
 local function addESP(ad, tag, color)
     if not ad or not ad.Parent or Cache.ESP[ad] then return end
     local hl = Instance.new("Highlight")
-    hl.Name = "CE_ESP_HL"; hl.Adornee = ad
-    hl.FillColor = color; hl.OutlineColor = Color3.new(1,1,1)
+    hl.Adornee = ad; hl.FillColor = color; hl.OutlineColor = Color3.new(1,1,1)
     hl.FillTransparency = 0.55; hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
     hl.Parent = ad
 
     local bb = Instance.new("BillboardGui")
-    bb.Name = "CE_ESP_BB"; bb.Adornee = ad
-    bb.Size = UDim2.new(0, 130, 0, 30); bb.StudsOffset = Vector3.new(0, 3.2, 0)
-    bb.AlwaysOnTop = true; bb.MaxDistance = 600; bb.Parent = ad
+    bb.Adornee = ad; bb.Size = UDim2.new(0, 130, 0, 28)
+    bb.StudsOffset = Vector3.new(0, 3.2, 0); bb.AlwaysOnTop = true
+    bb.MaxDistance = 600; bb.Parent = ad
 
     local lbl = Instance.new("TextLabel", bb)
     lbl.Size = UDim2.fromScale(1, 1); lbl.BackgroundTransparency = 1
@@ -206,12 +216,14 @@ local function updateESP()
 end
 
 -- ===== BAY MOBILE =====
+local FlyPanel -- khai báo sớm để callback dùng
 local function stopFly()
     State.Fly, State.FlyUp, State.FlyDown = false, false, false
     if flyBV then flyBV:Destroy(); flyBV = nil end
     if flyGyro then flyGyro:Destroy(); flyGyro = nil end
     local hum = getHum()
     if hum then hum.PlatformStand = false end
+    if FlyPanel then FlyPanel.Visible = false end
 end
 
 local function startFly()
@@ -243,7 +255,7 @@ RunService.RenderStepped:Connect(function()
     hum.PlatformStand = true
 end)
 
--- ===== LOGIC KHÁC =====
+-- ===== CHỨC NĂNG KHÁC =====
 local function updateNoclip()
     local c = getChar(); if not c then return end
     for _, p in ipairs(c:GetDescendants()) do
@@ -280,41 +292,17 @@ local function teleportNearest(list)
     return false
 end
 
--- ===== KHỞI TẠO GUI HIỆN ĐẠI =====
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "CheeseEscapeMenu"
-ScreenGui.ResetOnSpawn = false
-ScreenGui.IgnoreGuiInset = true
-ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-ScreenGui.Parent = playerGui
-
--- Tự động scale theo màn hình điện thoại
-local UIScale = Instance.new("UIScale")
-local function updateScale()
-    local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(400, 800)
-    local scale = math.clamp(vp.X / 420, 0.78, 1.05)
-    UIScale.Scale = scale
-end
-UIScale.Parent = ScreenGui
-updateScale()
-if Workspace.CurrentCamera then
-    Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
-end
-
--- Container thông báo
-ToastContainer = Instance.new("Frame")
-ToastContainer.Name = "Toasts"
-ToastContainer.Size = UDim2.new(0, 300, 0, 120)
-ToastContainer.Position = UDim2.new(0.5, -150, 0, 45)
-ToastContainer.BackgroundTransparency = 1
-ToastContainer.Parent = ScreenGui
-
--- Hàm kéo thả mượt
+-- ===== KÉO THẢ AN TOÀN CHO MOBILE (KHÔNG NUỐT CLICK) =====
 local function makeDraggable(frame, handle)
-    local dragging, dragInput, dragStart, startPos
+    local dragging, dragInput, dragStart, startPos = false, nil, nil, nil
     handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true; dragStart = input.Position; startPos = frame.Position
+            if input.Target and (input.Target:IsA("TextButton") or input.Target:IsA("ImageButton") or input.Target:IsA("TextBox")) then
+                return -- bấm nút thì không kéo
+            end
+            dragging = true
+            dragStart = input.Position
+            startPos = frame.Position
             input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then dragging = false end
             end)
@@ -328,112 +316,195 @@ local function makeDraggable(frame, handle)
     UserInputService.InputChanged:Connect(function(input)
         if input == dragInput and dragging then
             local delta = input.Position - dragStart
-            frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+            frame.Position = UDim2.new(
+                startPos.X.Scale, startPos.X.Offset + delta.X,
+                startPos.Y.Scale, startPos.Y.Offset + delta.Y
+            )
         end
     end)
 end
 
--- ===== NÚT NỔI FAB =====
+-- ===== TỰ CO THEO MÀN HÌNH =====
+local UIScale = Instance.new("UIScale")
+UIScale.Parent = ScreenGui
+local baseScale = 1
+local function updateBaseScale()
+    local vp = Workspace.CurrentCamera and Workspace.CurrentCamera.ViewportSize or Vector2.new(400, 800)
+    baseScale = math.clamp(vp.X / 430, 0.72, 0.95)
+    UIScale.Scale = baseScale * (WindowSizeFactor or 1)
+end
+local WindowSizeFactor = 1
+
+-- ===== NÚT NỔI FAB (PHÂN BIỆT CHẠM & KÉO) =====
 local FAB = Instance.new("TextButton")
 FAB.Name = "FAB"
-FAB.Size = UDim2.fromOffset(52, 52)
-FAB.Position = UDim2.new(0, 14, 0, 14)
+FAB.Size = UDim2.fromOffset(48, 48)
+FAB.Position = UDim2.new(0, 12, 0, 12)
 FAB.BackgroundColor3 = Theme.Accent
 FAB.Text = "⚡"
 FAB.TextColor3 = Color3.new(1, 1, 1)
-FAB.TextSize = 24
+FAB.TextSize = 22
 FAB.Font = Enum.Font.GothamBold
+FAB.ZIndex = 50
 FAB.Parent = ScreenGui
 Instance.new("UICorner", FAB).CornerRadius = UDim.new(1, 0)
 local fabStroke = Instance.new("UIStroke", FAB)
-fabStroke.Color = Color3.new(1,1,1); fabStroke.Transparency = 0.6; fabStroke.Thickness = 1.5
-makeDraggable(FAB, FAB)
+fabStroke.Color = Color3.new(1,1,1); fabStroke.Transparency = 0.6; fabStroke.Thickness = 1.4
+
+local fabMoved = false
+local fabStartPos, fabStartInput = nil, nil
+FAB.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        fabMoved = false
+        fabStartPos = FAB.Position
+        fabStartInput = input.Position
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if fabStartInput and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - fabStartInput
+        if delta.Magnitude > 8 then
+            fabMoved = true
+            FAB.Position = UDim2.new(fabStartPos.X.Scale, fabStartPos.X.Offset + delta.X, fabStartPos.Y.Scale, fabStartPos.Y.Offset + delta.Y)
+        end
+    end
+end)
+UserInputService.InputEnded:Connect(function(input)
+    if fabStartInput and input.Position then
+        fabStartInput = nil
+    end
+end)
 
 -- ===== CỬA SỔ CHÍNH =====
 local Window = Instance.new("Frame")
 Window.Name = "MainWindow"
-Window.Size = UDim2.fromOffset(360, 480)
-Window.Position = UDim2.new(0.5, -180, 0.5, -240)
+Window.Size = UDim2.fromOffset(320, 400)
+Window.Position = UDim2.new(0.5, -160, 0.5, -200)
 Window.BackgroundColor3 = Theme.Bg
 Window.BorderSizePixel = 0
 Window.ClipsDescendants = true
+Window.ZIndex = 10
 Window.Parent = ScreenGui
-Instance.new("UICorner", Window).CornerRadius = UDim.new(0, 16)
+Instance.new("UICorner", Window).CornerRadius = UDim.new(0, 14)
 local winStroke = Instance.new("UIStroke", Window)
-winStroke.Color = Theme.Stroke; winStroke.Thickness = 1.4
+winStroke.Color = Theme.Stroke; winStroke.Thickness = 1.2
 
--- Header
+-- THANH THU GỌN (MINIMIZED BAR)
+local MiniBar = Instance.new("Frame")
+MiniBar.Name = "MiniBar"
+MiniBar.Size = UDim2.fromOffset(175, 38)
+MiniBar.Position = UDim2.new(0.5, -87, 0, 12)
+MiniBar.BackgroundColor3 = Theme.Panel
+MiniBar.BorderSizePixel = 0
+MiniBar.Visible = false
+MiniBar.ZIndex = 12
+MiniBar.Parent = ScreenGui
+Instance.new("UICorner", MiniBar).CornerRadius = UDim.new(1, 0)
+local miniStroke = Instance.new("UIStroke", MiniBar)
+miniStroke.Color = Theme.Accent; miniStroke.Thickness = 1.2; miniStroke.Transparency = 0.3
+makeDraggable(MiniBar, MiniBar)
+
+local MiniDot = Instance.new("Frame", MiniBar)
+MiniDot.Size = UDim2.fromOffset(8, 8); MiniDot.Position = UDim2.new(0, 12, 0.5, -4)
+MiniDot.BackgroundColor3 = Theme.Success; MiniDot.BorderSizePixel = 0
+Instance.new("UICorner", MiniDot).CornerRadius = UDim.new(1, 0)
+
+local MiniTitle = Instance.new("TextLabel", MiniBar)
+MiniTitle.BackgroundTransparency = 1
+MiniTitle.Position = UDim2.new(0, 26, 0, 0)
+MiniTitle.Size = UDim2.new(1, -84, 1, 0)
+MiniTitle.Text = "Cheese Hub"
+MiniTitle.TextColor3 = Theme.Text; MiniTitle.Font = Enum.Font.GothamBold; MiniTitle.TextSize = 12
+MiniTitle.TextXAlignment = Enum.TextXAlignment.Left
+
+local ExpandBtn = Instance.new("TextButton", MiniBar)
+ExpandBtn.Size = UDim2.fromOffset(54, 26); ExpandBtn.Position = UDim2.new(1, -58, 0.5, -13)
+ExpandBtn.BackgroundColor3 = Theme.Accent; ExpandBtn.Text = "+ Mở"
+ExpandBtn.TextColor3 = Color3.new(1,1,1); ExpandBtn.TextSize = 11; ExpandBtn.Font = Enum.Font.GothamBold
+Instance.new("UICorner", ExpandBtn).CornerRadius = UDim.new(0, 8)
+
+-- HEADER
 local Header = Instance.new("Frame")
-Header.Size = UDim2.new(1, 0, 0, 54)
+Header.Size = UDim2.new(1, 0, 0, 46)
 Header.BackgroundColor3 = Theme.Panel
 Header.BorderSizePixel = 0
+Header.ZIndex = 11
 Header.Parent = Window
-Instance.new("UICorner", Header).CornerRadius = UDim.new(0, 16)
+Instance.new("UICorner", Header).CornerRadius = UDim.new(0, 14)
 makeDraggable(Window, Header)
 
 local Dot = Instance.new("Frame", Header)
-Dot.Size = UDim2.fromOffset(8, 8); Dot.Position = UDim2.new(0, 16, 0, 18)
+Dot.Size = UDim2.fromOffset(7, 7); Dot.Position = UDim2.new(0, 12, 0, 15)
 Dot.BackgroundColor3 = Theme.Success; Dot.BorderSizePixel = 0
 Instance.new("UICorner", Dot).CornerRadius = UDim.new(1, 0)
 
 local Title = Instance.new("TextLabel", Header)
 Title.BackgroundTransparency = 1
-Title.Position = UDim2.new(0, 30, 0, 8)
-Title.Size = UDim2.new(1, -120, 0, 22)
-Title.Text = "CHEESE ESCAPE HUB"
-Title.TextColor3 = Theme.Text; Title.Font = Enum.Font.GothamBold; Title.TextSize = 15
+Title.Position = UDim2.new(0, 24, 0, 5)
+Title.Size = UDim2.new(1, -135, 0, 18)
+Title.Text = "CHEESE ESCAPE v6.1"
+Title.TextColor3 = Theme.Text; Title.Font = Enum.Font.GothamBold; Title.TextSize = 12
 Title.TextXAlignment = Enum.TextXAlignment.Left
 
 local SubTitle = Instance.new("TextLabel", Header)
 SubTitle.BackgroundTransparency = 1
-SubTitle.Position = UDim2.new(0, 30, 0, 28)
-SubTitle.Size = UDim2.new(1, -120, 0, 16)
-SubTitle.Text = "v6.0 • Modern Pro UI • Mobile Ready"
-SubTitle.TextColor3 = Theme.SubText; SubTitle.Font = Enum.Font.Gotham; SubTitle.TextSize = 10
+SubTitle.Position = UDim2.new(0, 24, 0, 23)
+SubTitle.Size = UDim2.new(1, -135, 0, 14)
+SubTitle.Text = "Mobile Pro • Kéo thanh tiêu đề"
+SubTitle.TextColor3 = Theme.SubText; SubTitle.Font = Enum.Font.Gotham; SubTitle.TextSize = 9
 SubTitle.TextXAlignment = Enum.TextXAlignment.Left
 
+-- 3 nút điều khiển: Cỡ (⤢), Thu nhỏ (—), Đóng (×)
+local SizeBtn = Instance.new("TextButton", Header)
+SizeBtn.Size = UDim2.fromOffset(26, 26); SizeBtn.Position = UDim2.new(1, -88, 0.5, -13)
+SizeBtn.BackgroundColor3 = Theme.Card; SizeBtn.Text = "⤢"; SizeBtn.TextColor3 = Theme.Text
+SizeBtn.TextSize = 13; SizeBtn.Font = Enum.Font.GothamBold; SizeBtn.ZIndex = 13
+Instance.new("UICorner", SizeBtn).CornerRadius = UDim.new(0, 7)
+
 local MinBtn = Instance.new("TextButton", Header)
-MinBtn.Size = UDim2.fromOffset(30, 30); MinBtn.Position = UDim2.new(1, -70, 0, 12)
+MinBtn.Size = UDim2.fromOffset(26, 26); MinBtn.Position = UDim2.new(1, -60, 0.5, -13)
 MinBtn.BackgroundColor3 = Theme.Card; MinBtn.Text = "—"; MinBtn.TextColor3 = Theme.Text
-MinBtn.TextSize = 16; MinBtn.Font = Enum.Font.GothamBold
-Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 8)
+MinBtn.TextSize = 14; MinBtn.Font = Enum.Font.GothamBold; MinBtn.ZIndex = 13
+Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 7)
 
 local CloseBtn = Instance.new("TextButton", Header)
-CloseBtn.Size = UDim2.fromOffset(30, 30); CloseBtn.Position = UDim2.new(1, -36, 0, 12)
+CloseBtn.Size = UDim2.fromOffset(26, 26); CloseBtn.Position = UDim2.new(1, -32, 0.5, -13)
 CloseBtn.BackgroundColor3 = Theme.Card; CloseBtn.Text = "×"; CloseBtn.TextColor3 = Theme.Danger
-CloseBtn.TextSize = 18; CloseBtn.Font = Enum.Font.GothamBold
-Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 8)
+CloseBtn.TextSize = 16; CloseBtn.Font = Enum.Font.GothamBold; CloseBtn.ZIndex = 13
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 7)
 
--- Thanh Tab ngang
+-- THANH TAB
 local TabBar = Instance.new("ScrollingFrame", Window)
-TabBar.Position = UDim2.new(0, 10, 0, 60)
-TabBar.Size = UDim2.new(1, -20, 0, 36)
+TabBar.Position = UDim2.new(0, 8, 0, 52)
+TabBar.Size = UDim2.new(1, -16, 0, 32)
 TabBar.BackgroundTransparency = 1
 TabBar.BorderSizePixel = 0
 TabBar.ScrollBarThickness = 0
+TabBar.ScrollingDirection = Enum.ScrollingDirection.X
 TabBar.CanvasSize = UDim2.new(0, 0, 0, 0)
 TabBar.AutomaticCanvasSize = Enum.AutomaticSize.X
+TabBar.ZIndex = 11
 local tabLayout = Instance.new("UIListLayout", TabBar)
 tabLayout.FillDirection = Enum.FillDirection.Horizontal
-tabLayout.Padding = UDim.new(0, 6)
+tabLayout.Padding = UDim.new(0, 5)
 
--- Nội dung chính
+-- VÙNG NỘI DUNG
 local ContentHolder = Instance.new("Frame", Window)
-ContentHolder.Position = UDim2.new(0, 10, 0, 102)
-ContentHolder.Size = UDim2.new(1, -20, 1, -112)
+ContentHolder.Position = UDim2.new(0, 8, 0, 88)
+ContentHolder.Size = UDim2.new(1, -16, 1, -96)
 ContentHolder.BackgroundTransparency = 1
+ContentHolder.ZIndex = 11
 
--- Hàm tạo Tab
+-- ===== HÀM TẠO TAB & PHẦN TỬ =====
 local function createTab(tabName)
     local btn = Instance.new("TextButton")
-    btn.Size = UDim2.fromOffset(96, 32)
+    btn.Size = UDim2.fromOffset(82, 28)
     btn.BackgroundColor3 = Theme.Card
-    btn.Text = tabName
-    btn.TextColor3 = Theme.SubText
-    btn.TextSize = 12
-    btn.Font = Enum.Font.GothamBold
+    btn.Text = tabName; btn.TextColor3 = Theme.SubText
+    btn.TextSize = 11; btn.Font = Enum.Font.GothamBold
+    btn.ZIndex = 12
     btn.Parent = TabBar
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 9)
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
 
     local frame = Instance.new("ScrollingFrame")
     frame.Size = UDim2.fromScale(1, 1)
@@ -441,14 +512,17 @@ local function createTab(tabName)
     frame.BorderSizePixel = 0
     frame.ScrollBarThickness = 4
     frame.ScrollBarImageColor3 = Theme.Accent
+    frame.ScrollingDirection = Enum.ScrollingDirection.Y
+    frame.CanvasSize = UDim2.new(0, 0, 0, 0)
     frame.AutomaticCanvasSize = Enum.AutomaticSize.Y
     frame.Visible = false
+    frame.ZIndex = 11
     frame.Parent = ContentHolder
 
     local pad = Instance.new("UIPadding", frame)
-    pad.PaddingTop = UDim.new(0, 2); pad.PaddingBottom = UDim.new(0, 24)
+    pad.PaddingTop = UDim.new(0, 2); pad.PaddingBottom = UDim.new(0, 20)
     local lay = Instance.new("UIListLayout", frame)
-    lay.Padding = UDim.new(0, 8); lay.SortOrder = Enum.SortOrder.LayoutOrder
+    lay.Padding = UDim.new(0, 6); lay.SortOrder = Enum.SortOrder.LayoutOrder
 
     TabButtons[tabName] = btn
     TabFrames[tabName] = frame
@@ -456,56 +530,52 @@ local function createTab(tabName)
     btn.MouseButton1Click:Connect(function()
         for n, f in pairs(TabFrames) do f.Visible = (n == tabName) end
         for n, b in pairs(TabButtons) do
-            TweenService:Create(b, TweenInfo.new(0.15), {
+            TweenService:Create(b, TweenInfo.new(0.12), {
                 BackgroundColor3 = (n == tabName) and Theme.Accent or Theme.Card,
                 TextColor3 = (n == tabName) and Color3.new(1,1,1) or Theme.SubText
             }):Play()
         end
-        ActiveTabName = tabName
     end)
     return frame
 end
 
--- Hàm tạo phần tử UI
 local function addSection(parent, title)
     local lbl = Instance.new("TextLabel", parent)
-    lbl.Size = UDim2.new(1, -4, 0, 22)
+    lbl.Size = UDim2.new(1, -4, 0, 20)
     lbl.BackgroundTransparency = 1
     lbl.Text = "  " .. title:upper()
     lbl.TextColor3 = Theme.Accent
-    lbl.TextSize = 11
-    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 10; lbl.Font = Enum.Font.GothamBold
     lbl.TextXAlignment = Enum.TextXAlignment.Left
 end
 
--- Toggle Switch hiện đại
 local function addToggle(parent, text, default, callback)
     local card = Instance.new("Frame", parent)
-    card.Size = UDim2.new(1, -4, 0, 44)
+    card.Size = UDim2.new(1, -4, 0, 40)
     card.BackgroundColor3 = Theme.Card
     card.BorderSizePixel = 0
-    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 10)
+    Instance.new("UICorner", card).CornerRadius = UDim.new(0, 9)
     local stroke = Instance.new("UIStroke", card)
     stroke.Color = Theme.Stroke; stroke.Thickness = 1; stroke.Transparency = 0.5
 
     local lbl = Instance.new("TextLabel", card)
     lbl.BackgroundTransparency = 1
-    lbl.Position = UDim2.new(0, 12, 0, 0)
-    lbl.Size = UDim2.new(1, -72, 1, 0)
+    lbl.Position = UDim2.new(0, 10, 0, 0)
+    lbl.Size = UDim2.new(1, -68, 1, 0)
     lbl.Text = text; lbl.TextColor3 = Theme.Text
-    lbl.Font = Enum.Font.Gotham; lbl.TextSize = 13
+    lbl.Font = Enum.Font.Gotham; lbl.TextSize = 12
     lbl.TextXAlignment = Enum.TextXAlignment.Left
 
     local track = Instance.new("Frame", card)
-    track.Size = UDim2.fromOffset(44, 24)
-    track.Position = UDim2.new(1, -54, 0.5, -12)
+    track.Size = UDim2.fromOffset(40, 22)
+    track.Position = UDim2.new(1, -50, 0.5, -11)
     track.BackgroundColor3 = Color3.fromRGB(50, 60, 82)
     track.BorderSizePixel = 0
     Instance.new("UICorner", track).CornerRadius = UDim.new(1, 0)
 
     local knob = Instance.new("Frame", track)
-    knob.Size = UDim2.fromOffset(18, 18)
-    knob.Position = UDim2.new(0, 3, 0.5, -9)
+    knob.Size = UDim2.fromOffset(16, 16)
+    knob.Position = UDim2.new(0, 3, 0.5, -8)
     knob.BackgroundColor3 = Color3.new(1, 1, 1)
     knob.BorderSizePixel = 0
     Instance.new("UICorner", knob).CornerRadius = UDim.new(1, 0)
@@ -516,10 +586,10 @@ local function addToggle(parent, text, default, callback)
     local on = default or false
     local function render(anim)
         local goalTrack = on and Theme.Accent or Color3.fromRGB(50, 60, 82)
-        local goalPos = on and UDim2.new(1, -21, 0.5, -9) or UDim2.new(0, 3, 0.5, -9)
+        local goalPos = on and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8)
         if anim then
-            TweenService:Create(track, TweenInfo.new(0.18), {BackgroundColor3 = goalTrack}):Play()
-            TweenService:Create(knob, TweenInfo.new(0.18, Enum.EasingStyle.Back), {Position = goalPos}):Play()
+            TweenService:Create(track, TweenInfo.new(0.15), {BackgroundColor3 = goalTrack}):Play()
+            TweenService:Create(knob, TweenInfo.new(0.15, Enum.EasingStyle.Back), {Position = goalPos}):Play()
         else
             track.BackgroundColor3 = goalTrack; knob.Position = goalPos
         end
@@ -531,55 +601,50 @@ local function addToggle(parent, text, default, callback)
     end)
 end
 
--- Nút bấm hiện đại
 local function addButton(parent, text, callback, accent)
     local btn = Instance.new("TextButton", parent)
-    btn.Size = UDim2.new(1, -4, 0, 40)
+    btn.Size = UDim2.new(1, -4, 0, 36)
     btn.BackgroundColor3 = Theme.Card
     btn.Text = "   " .. text
     btn.TextColor3 = Theme.Text
-    btn.TextSize = 13
+    btn.TextSize = 12
     btn.Font = Enum.Font.GothamBold
     btn.TextXAlignment = Enum.TextXAlignment.Left
-    btn.AutoButtonColor = true
-    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 10)
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 9)
     local st = Instance.new("UIStroke", btn)
     st.Color = accent or Theme.Stroke; st.Thickness = 1; st.Transparency = 0.4
-    btn.MouseEnter:Connect(function() TweenService:Create(btn, TweenInfo.new(0.12), {BackgroundColor3 = Theme.CardHover}):Play() end)
-    btn.MouseLeave:Connect(function() TweenService:Create(btn, TweenInfo.new(0.12), {BackgroundColor3 = Theme.Card}):Play() end)
     btn.MouseButton1Click:Connect(function() if callback then callback() end end)
 end
 
--- Hàng chọn giá trị (Segmented Pills)
 local function addChoice(parent, title, values, current, setter)
     local wrap = Instance.new("Frame", parent)
-    wrap.Size = UDim2.new(1, -4, 0, 64)
+    wrap.Size = UDim2.new(1, -4, 0, 58)
     wrap.BackgroundColor3 = Theme.Card
     wrap.BorderSizePixel = 0
-    Instance.new("UICorner", wrap).CornerRadius = UDim.new(0, 10)
+    Instance.new("UICorner", wrap).CornerRadius = UDim.new(0, 9)
 
     local lbl = Instance.new("TextLabel", wrap)
     lbl.BackgroundTransparency = 1
-    lbl.Position = UDim2.new(0, 12, 0, 4)
-    lbl.Size = UDim2.new(1, -24, 0, 20)
-    lbl.Text = title; lbl.TextColor3 = Theme.SubText; lbl.TextSize = 11
+    lbl.Position = UDim2.new(0, 10, 0, 3)
+    lbl.Size = UDim2.new(1, -20, 0, 18)
+    lbl.Text = title; lbl.TextColor3 = Theme.SubText; lbl.TextSize = 10
     lbl.Font = Enum.Font.Gotham; lbl.TextXAlignment = Enum.TextXAlignment.Left
 
     local row = Instance.new("Frame", wrap)
-    row.Position = UDim2.new(0, 10, 0, 26)
-    row.Size = UDim2.new(1, -20, 0, 30)
+    row.Position = UDim2.new(0, 8, 0, 23)
+    row.Size = UDim2.new(1, -16, 0, 28)
     row.BackgroundTransparency = 1
     local hl = Instance.new("UIListLayout", row)
     hl.FillDirection = Enum.FillDirection.Horizontal
-    hl.Padding = UDim.new(0, 6)
+    hl.Padding = UDim.new(0, 5)
 
     for _, v in ipairs(values) do
         local b = Instance.new("TextButton", row)
-        b.Size = UDim2.fromOffset(54, 28)
+        b.Size = UDim2.fromOffset(48, 26)
         b.BackgroundColor3 = (v == current) and Theme.Accent or Color3.fromRGB(42, 50, 68)
         b.Text = tostring(v); b.TextColor3 = Color3.new(1,1,1)
-        b.TextSize = 12; b.Font = Enum.Font.GothamBold
-        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 7)
+        b.TextSize = 11; b.Font = Enum.Font.GothamBold
+        Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
         b.MouseButton1Click:Connect(function()
             setter(v)
             for _, c in ipairs(row:GetChildren()) do
@@ -594,34 +659,31 @@ end
 local TabTongQuan = createTab("Tổng Quan")
 local TabESP      = createTab("ESP")
 local TabDiChuyen = createTab("Di Chuyển")
-local TabBay      = createTab("Bay (Fly)")
+local TabBay      = createTab("Bay")
 local TabTuDong   = createTab("Tự Động")
 local TabBaoVe    = createTab("Bảo Vệ")
 local TabCaiDat   = createTab("Cài Đặt")
 
--- 1. TAB TỔNG QUAN
-addSection(TabTongQuan, "Trạng thái nhanh")
-addButton(TabTongQuan, "⚡ Tele đến Phô mai gần nhất", function()
+-- 1. TỔNG QUAN
+addSection(TabTongQuan, "Thao tác nhanh")
+addButton(TabTongQuan, "🧀 Tele đến Phô mai gần nhất", function()
     scanWorld()
-    if teleportNearest(Cache.Cheeses) then notify("Teleport", "Đã dịch chuyển tới phô mai gần nhất", Theme.Gold) end
+    if teleportNearest(Cache.Cheeses) then notify("Teleport", "Đã tới phô mai gần nhất", Theme.Gold) end
 end, Theme.Gold)
-
 addButton(TabTongQuan, "🚪 Tele đến Cửa gần nhất", function()
     scanWorld()
     if teleportNearest(Cache.Doors) then notify("Teleport", "Đã tới cửa gần nhất", Color3.fromRGB(255,140,0)) end
 end)
-
 addButton(TabTongQuan, "🏁 Tele đến Lối thoát gần nhất", function()
     scanWorld()
     if teleportNearest(Cache.Exits) then notify("Teleport", "Đã tới lối thoát!", Theme.Success) end
-end)
-
-addButton(TabTongQuan, "🔄 Quét lại toàn bộ bản đồ", function()
+end, Theme.Success)
+addButton(TabTongQuan, "🔄 Quét lại toàn bộ Map", function()
     scanWorld()
-    notify("Hệ thống", "Đã quét lại vật thể trong map", Theme.Accent)
+    notify("Hệ thống", "Đã quét lại vật thể", Theme.Accent)
 end)
 
--- 2. TAB ESP
+-- 2. ESP
 addSection(TabESP, "Hiển thị & Khoảng cách")
 addToggle(TabESP, "Hiện khoảng cách [xxm]", true, function(v) State.ESP_Distance = v end)
 addToggle(TabESP, "ESP Phô mai", false, function(v) State.ESP_Cheese = v; if v then scanWorld() end end)
@@ -633,30 +695,35 @@ addToggle(TabESP, "ESP Người chơi khác", false, function(v) State.ESP_Playe
 addButton(TabESP, "❌ Tắt toàn bộ ESP", function()
     clearAllESP()
     State.ESP_Cheese, State.ESP_Rat, State.ESP_Key, State.ESP_Door, State.ESP_Exit, State.ESP_Player = false,false,false,false,false,false
-    notify("ESP", "Đã tắt toàn bộ hiển thị ESP", Theme.Danger)
+    notify("ESP", "Đã tắt toàn bộ ESP", Theme.Danger)
 end, Theme.Danger)
 
--- 3. TAB DI CHUYỂN
+-- 3. DI CHUYỂN
 addSection(TabDiChuyen, "Tốc độ & Nhảy")
-addChoice(TabDiChuyen, "Tốc độ đi bộ (WalkSpeed)", {16, 30, 60, 100, 200}, 16, function(v) State.WalkSpeed = v end)
-addChoice(TabDiChuyen, "Lực nhảy (JumpPower)", {50, 80, 120, 200}, 50, function(v) State.JumpPower = v end)
+addChoice(TabDiChuyen, "Tốc độ đi bộ", {16, 30, 60, 100, 200}, 16, function(v) State.WalkSpeed = v end)
+addChoice(TabDiChuyen, "Lực nhảy", {50, 80, 120, 200}, 50, function(v) State.JumpPower = v end)
 addToggle(TabDiChuyen, "Nhảy vô hạn", false, function(v) State.InfiniteJump = v end)
 addToggle(TabDiChuyen, "Noclip (Xuyên tường)", false, function(v) State.Noclip = v end)
 
--- 4. TAB BAY
+-- 4. BAY
 addSection(TabBay, "Chế độ bay (Mobile)")
-addToggle(TabBay, "Bật Bay (Dùng cần gạt + nút nổi)", false, function(v)
+addToggle(TabBay, "Bật Bay (dùng cần gạt + nút nổi)", false, function(v)
     State.Fly = v
-    if v then startFly(); FlyPanel.Visible = true; notify("Bay", "Đã bật chế độ bay", Theme.Accent)
-    else stopFly(); FlyPanel.Visible = false; notify("Bay", "Đã tắt chế độ bay", Theme.SubText) end
+    if v then
+        startFly()
+        if FlyPanel then FlyPanel.Visible = true end
+        notify("Bay", "Đã bật bay. Dùng nút ▲ ▼ bên phải", Theme.Accent)
+    else
+        stopFly()
+        notify("Bay", "Đã tắt bay", Theme.SubText)
+    end
 end)
 addChoice(TabBay, "Tốc độ bay", {30, 60, 100, 160, 250}, 60, function(v) State.FlySpeed = v end)
 addButton(TabBay, "🛑 Dừng bay khẩn cấp", function()
-    stopFly(); FlyPanel.Visible = false
-    notify("Bay", "Đã dừng bay", Theme.Danger)
+    stopFly(); notify("Bay", "Đã dừng bay", Theme.Danger)
 end, Theme.Danger)
 
--- 5. TAB TỰ ĐỘNG
+-- 5. TỰ ĐỘNG
 addSection(TabTuDong, "Tự động hóa")
 addToggle(TabTuDong, "Tự động nhặt phô mai", false, function(v)
     State.AutoCheese = v
@@ -667,11 +734,11 @@ addButton(TabTuDong, "🧀 Gom phô mai 1 lần ngay", function()
     for _, ch in ipairs(Cache.Cheeses) do
         if ch and ch.Parent then teleportToPart(ch); task.wait(0.08) end
     end
-    notify("Auto", "Đã tele nhặt xong phô mai hiện có", Theme.Gold)
+    notify("Auto", "Đã gom xong phô mai hiện có", Theme.Gold)
 end)
 
--- 6. TAB BẢO VỆ
-addSection(TabBaoVe, "Bảo vệ nhân vật & Anti")
+-- 6. BẢO VỆ
+addSection(TabBaoVe, "Bảo vệ & Anti")
 addToggle(TabBaoVe, "Bất tử (Godmode)", false, function(v)
     State.Godmode = v
     notify("Bảo vệ", v and "Đã bật bất tử" or "Đã tắt bất tử", v and Theme.Success or Theme.SubText)
@@ -680,7 +747,16 @@ addToggle(TabBaoVe, "Anti-AFK (Chống treo máy)", true, function(v) State.Anti
 addToggle(TabBaoVe, "Anti-Void (Chống rơi vực)", true, function(v) State.AntiVoid = v end)
 addToggle(TabBaoVe, "Anti-Kick cơ bản", true, function(v) State.AntiKick = v end)
 
--- 7. TAB CÀI ĐẶT
+-- 7. CÀI ĐẶT
+addSection(TabCaiDat, "Kích thước Menu")
+addChoice(TabCaiDat, "Cỡ giao diện", {"Nhỏ", "Vừa", "Lớn"}, "Vừa", function(v)
+    if v == "Nhỏ" then WindowSizeFactor = 0.82
+    elseif v == "Vừa" then WindowSizeFactor = 1
+    else WindowSizeFactor = 1.16 end
+    updateBaseScale()
+    notify("Giao diện", "Đã đổi cỡ: " .. v, Theme.Accent)
+end)
+
 addSection(TabCaiDat, "Ánh sáng & Khôi phục")
 addButton(TabCaiDat, "☀️ Bật Fullbright", function()
     Lighting.Ambient = Color3.fromRGB(255,255,255)
@@ -692,10 +768,10 @@ addButton(TabCaiDat, "🌙 Tắt Fullbright", function()
     Lighting.Ambient = State.OrigLighting.Ambient
     Lighting.OutdoorAmbient = State.OrigLighting.OutdoorAmbient
     Lighting.Brightness = State.OrigLighting.Brightness
-    notify("Cài đặt", "Đã khôi phục ánh sáng gốc", Theme.SubText)
+    notify("Cài đặt", "Đã khôi phục ánh sáng", Theme.SubText)
 end)
 addButton(TabCaiDat, "🛠️ Khôi phục nhân vật (Fix kẹt)", function()
-    stopFly(); FlyPanel.Visible = false; State.Noclip = false
+    stopFly(); State.Noclip = false
     local c = getChar()
     if c then
         for _, p in ipairs(c:GetDescendants()) do
@@ -703,44 +779,121 @@ addButton(TabCaiDat, "🛠️ Khôi phục nhân vật (Fix kẹt)", function()
         end
     end
     notify("Fix lỗi", "Đã khôi phục va chạm & tắt bay/noclip", Theme.Success)
-end)
+end, Theme.Success)
 
--- ===== BẢNG ĐIỀU KHIỂN BAY NỔI (FLY PAD) =====
+-- ===== BẢNG ĐIỀU KHIỂN BAY NỔI =====
 FlyPanel = Instance.new("Frame")
 FlyPanel.Name = "FlyPad"
-FlyPanel.Size = UDim2.fromOffset(72, 210)
-FlyPanel.Position = UDim2.new(1, -86, 0.5, -105)
+FlyPanel.Size = UDim2.fromOffset(64, 190)
+FlyPanel.Position = UDim2.new(1, -76, 0.5, -95)
 FlyPanel.BackgroundColor3 = Theme.Panel
 FlyPanel.BackgroundTransparency = 0.1
 FlyPanel.Visible = false
+FlyPanel.ZIndex = 40
 FlyPanel.Parent = ScreenGui
-Instance.new("UICorner", FlyPanel).CornerRadius = UDim.new(0, 36)
+Instance.new("UICorner", FlyPanel).CornerRadius = UDim.new(0, 32)
 local fpStroke = Instance.new("UIStroke", FlyPanel)
-fpStroke.Color = Theme.Accent; fpStroke.Thickness = 1.5; fpStroke.Transparency = 0.3
+fpStroke.Color = Theme.Accent; fpStroke.Thickness = 1.4; fpStroke.Transparency = 0.3
 makeDraggable(FlyPanel, FlyPanel)
 
 local function makeRoundBtn(txt, y, color, down, up)
     local b = Instance.new("TextButton", FlyPanel)
-    b.Size = UDim2.fromOffset(52, 52)
-    b.Position = UDim2.new(0.5, -26, 0, y)
+    b.Size = UDim2.fromOffset(44, 44)
+    b.Position = UDim2.new(0.5, -22, 0, y)
     b.BackgroundColor3 = color
     b.Text = txt; b.TextColor3 = Color3.new(1,1,1)
-    b.TextSize = 12; b.Font = Enum.Font.GothamBold
+    b.TextSize = 11; b.Font = Enum.Font.GothamBold
+    b.ZIndex = 41
     Instance.new("UICorner", b).CornerRadius = UDim.new(1, 0)
     b.InputBegan:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then down() end
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            if down then down() end
+        end
     end)
     b.InputEnded:Connect(function(i)
-        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then if up then up() end end
+        if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
+            if up then up() end
+        end
     end)
     return b
 end
 
-makeRoundBtn("▲", 12, Theme.Accent, function() State.FlyUp = true end, function() State.FlyUp = false end)
-makeRoundBtn("▼", 78, Theme.Accent, function() State.FlyDown = true end, function() State.FlyDown = false end)
-makeRoundBtn("STOP", 144, Theme.Danger, function() stopFly(); FlyPanel.Visible = false end, nil)
+makeRoundBtn("▲", 10, Theme.Accent, function() State.FlyUp = true end, function() State.FlyUp = false end)
+makeRoundBtn("▼", 66, Theme.Accent, function() State.FlyDown = true end, function() State.FlyDown = false end)
+makeRoundBtn("✕", 122, Theme.Danger, function() stopFly() end, nil)
 
--- ===== VÒNG LẶP CHÍNH & ANTI =====
+-- ===== QUẢN LÝ THU NHỎ / ĐÓNG / MỞ =====
+local UIMode = "normal" -- "normal" | "minimized" | "closed"
+
+local function setUIMode(mode)
+    UIMode = mode
+    if mode == "normal" then
+        Window.Visible = true
+        MiniBar.Visible = false
+        FAB.BackgroundColor3 = Theme.Accent
+        FAB.Text = "⚡"
+    elseif mode == "minimized" then
+        Window.Visible = false
+        MiniBar.Visible = true
+        FAB.BackgroundColor3 = Theme.Accent2
+        FAB.Text = "☰"
+    else -- closed
+        Window.Visible = false
+        MiniBar.Visible = false
+        FAB.BackgroundColor3 = Theme.Accent2
+        FAB.Text = "⚡"
+    end
+end
+
+-- Nút FAB: chạm để mở/đóng (nếu vừa kéo thì không đổi)
+FAB.MouseButton1Click:Connect(function()
+    if fabMoved then fabMoved = false; return end
+    if UIMode == "normal" then
+        setUIMode("closed")
+    else
+        setUIMode("normal")
+    end
+end)
+
+MinBtn.MouseButton1Click:Connect(function()
+    setUIMode("minimized")
+end)
+
+ExpandBtn.MouseButton1Click:Connect(function()
+    setUIMode("normal")
+end)
+
+CloseBtn.MouseButton1Click:Connect(function()
+    setUIMode("closed")
+    notify("Hệ thống", "Đã đóng menu. Bấm ⚡ để mở lại", Theme.Accent)
+end)
+
+-- Nút đổi cỡ nhanh trên Header (xoay vòng Nhỏ -> Vừa -> Lớn)
+local sizeSteps = {"Nhỏ", "Vừa", "Lớn"}
+local sizeIdx = 2
+SizeBtn.MouseButton1Click:Connect(function()
+    sizeIdx = sizeIdx + 1
+    if sizeIdx > #sizeSteps then sizeIdx = 1 end
+    local mode = sizeSteps[sizeIdx]
+    if mode == "Nhỏ" then WindowSizeFactor = 0.82
+    elseif mode == "Vừa" then WindowSizeFactor = 1
+    else WindowSizeFactor = 1.16 end
+    updateBaseScale()
+    notify("Kích thước", "Cỡ menu: " .. mode, Theme.Accent)
+end)
+
+-- Khởi tạo tab mặc định
+TabFrames["Tổng Quan"].Visible = true
+TabButtons["Tổng Quan"].BackgroundColor3 = Theme.Accent
+TabButtons["Tổng Quan"].TextColor3 = Color3.new(1,1,1)
+
+if Workspace.CurrentCamera then
+    Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateBaseScale)
+end
+updateBaseScale()
+setUIMode("normal")
+
+-- ===== VÒNG LẶP CHÍNH =====
 scanWorld()
 
 task.spawn(function()
@@ -765,7 +918,7 @@ task.spawn(function()
     end
 end)
 
--- Anti-AFK & Lưu vị trí an toàn
+-- Anti-AFK & Anti-Void
 pcall(function()
     LocalPlayer.Idled:Connect(function()
         if State.AntiAFK then
@@ -801,34 +954,11 @@ LocalPlayer.CharacterAdded:Connect(function()
     task.wait(1)
     table.clear(origCanCollide)
     stopFly()
-    if FlyPanel then FlyPanel.Visible = false end
     applyStats()
 end)
 
--- ===== ĐIỀU KHIỂN ĐÓNG/MỞ CỬA SỔ =====
-local function selectInitialTab()
-    TabFrames["Tổng Quan"].Visible = true
-    TabButtons["Tổng Quan"].BackgroundColor3 = Theme.Accent
-    TabButtons["Tổng Quan"].TextColor3 = Color3.new(1,1,1)
-end
-selectInitialTab()
-
-local isOpen = true
-local function setOpen(v)
-    isOpen = v
-    Window.Visible = v
-    TweenService:Create(FAB, TweenInfo.new(0.18), {BackgroundColor3 = v and Theme.Accent or Theme.Accent2}):Play()
-end
-
-FAB.MouseButton1Click:Connect(function() setOpen(not isOpen) end)
-MinBtn.MouseButton1Click:Connect(function() setOpen(false) end)
-CloseBtn.MouseButton1Click:Connect(function()
-    setOpen(false)
-    notify("Hệ thống", "Đã ẩn menu. Bấm nút ⚡ để mở lại", Theme.Accent)
+task.delay(0.4, function()
+    notify("Cheese Escape v6.1", "Đã sửa nút Thu nhỏ (—) & Đóng (×). Kéo thanh tiêu đề để di chuyển.", Theme.Success)
 end)
 
-task.delay(0.5, function()
-    notify("Cheese Escape v6.0", "Menu hiện đại đã sẵn sàng! Bấm ⚡ để ẩn/hiện.", Theme.Success)
-end)
-
-print("[Cheese Escape v6.0 Modern UI] Đã tải thành công!")
+print("[Cheese Escape v6.1] Đã tải! Có Thu nhỏ, Đóng, Chỉnh cỡ và Fix chạm Mobile.")
