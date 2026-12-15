@@ -1,5 +1,4 @@
--- [[ HIDE & SEEK EXTREME - MENU TIẾNG VIỆT NÂNG CAO (Mobile Friendly) ]]
--- Tự chọn Map, Tự chọn Seeker, Kill người khác, Tele xu, Bất tử, Fix lỗi
+-- [[ HIDE & SEEK EXTREME - FULL MERGED v4.1 (Mobile + Tiếng Việt + Anti) ]]
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -9,12 +8,13 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Workspace = game:GetService("Workspace")
 local LocalPlayer = Players.LocalPlayer
 
--- ===== XÓA GUI CŨ NẾU CHẠY LẠI SCRIPT =====
+-- Xóa GUI cũ nếu chạy lại
 local playerGui = LocalPlayer:WaitForChild("PlayerGui", 5)
 if playerGui and playerGui:FindFirstChild("HideSeekMenuGui") then
     playerGui.HideSeekMenuGui:Destroy()
 end
 
+-- ===== TRẠNG THÁI =====
 local State = {
     ESP = false,
     Noclip = false,
@@ -29,6 +29,23 @@ local State = {
     PreferredSeeker = "",
     WalkSpeed = 16,
     JumpPower = 50,
+
+    -- Anti game
+    AntiAFK = true,
+    AntiVoid = true,
+    AntiSeeker = false,
+    AntiKick = true,
+    AntiFreeze = false,
+    AntiDrag = false,
+
+    -- Anti Roblox
+    AntiRobloxKick = true,
+    AntiRobloxBan = true,
+    AntiRobloxTeleport = true,
+    AntiDetection = true,
+    DisableLocalAntiCheat = true,
+    FakeData = true,
+
     OrigLighting = {
         Ambient = Lighting.Ambient,
         OutdoorAmbient = Lighting.OutdoorAmbient,
@@ -36,12 +53,10 @@ local State = {
     }
 }
 
--- Bảng lưu trạng thái gốc để khôi phục khi tắt Noclip / Tàng hình
 local origCanCollide = {}
 local origTransparency = {}
 local origHazardCollide = {}
 
--- Bảng lưu Remote đã dò được
 local Detected = {
     MapRemotes = {},
     SeekerRemotes = {},
@@ -49,10 +64,16 @@ local Detected = {
     Coins = {}
 }
 
--- ===== HÀM DÒ REMOTE & PHẦN TỬ =====
+local lastSafeCFrame = nil
+local allowTeleportUntil = 0
+
+local function markSelfTeleport()
+    allowTeleportUntil = os.clock() + 0.35
+end
+
+-- ===== QUÉT REMOTE & XU =====
 local function scanRemotes(keywords)
-    local found = {}
-    local seen = {}
+    local found, seen = {}, {}
     local function checkContainer(container)
         if not container then return end
         for _, obj in ipairs(container:GetDescendants()) do
@@ -79,7 +100,6 @@ local function refreshDetection()
     Detected.KillRemotes = scanRemotes({"kill", "tag", "hit", "touch", "damage", "eliminate", "capture", "catch", "caught", "seekerhit", "stun"})
 end
 
--- Dò xu / credit trong map
 local function refreshCoins()
     local list = {}
     local keywords = {"credit", "coin", "cash", "money", "gem", "pickup", "collect", "reward", "token"}
@@ -104,14 +124,13 @@ local function refreshCoins()
     Detected.Coins = list
 end
 
--- ===== TẠO GIAO DIỆN =====
+-- ===== GIAO DIỆN =====
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "HideSeekMenuGui"
 ScreenGui.ResetOnSpawn = false
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 ScreenGui.Parent = playerGui
 
--- Hàm hỗ trợ kéo cửa sổ trên điện thoại
 local function makeDraggable(frame, dragArea)
     local dragging, dragInput, dragStart, startPos
     dragArea.InputBegan:Connect(function(input)
@@ -142,10 +161,10 @@ local function makeDraggable(frame, dragArea)
     end)
 end
 
--- Nút nổi mở menu
+-- Nút nổi
 local ToggleBtn = Instance.new("TextButton")
 ToggleBtn.Name = "NutMoMenu"
-ToggleBtn.Size = UDim2.fromOffset(120, 42)
+ToggleBtn.Size = UDim2.fromOffset(125, 42)
 ToggleBtn.Position = UDim2.new(0, 10, 0, 10)
 ToggleBtn.BackgroundColor3 = Color3.fromRGB(30, 36, 52)
 ToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
@@ -156,18 +175,17 @@ ToggleBtn.Parent = ScreenGui
 Instance.new("UICorner", ToggleBtn).CornerRadius = UDim.new(0, 10)
 makeDraggable(ToggleBtn, ToggleBtn)
 
--- Khung menu chính
+-- Khung chính
 local MainFrame = Instance.new("Frame")
 MainFrame.Name = "MenuChinh"
-MainFrame.Size = UDim2.fromOffset(330, 470)
-MainFrame.Position = UDim2.new(0.5, -165, 0.5, -235)
+MainFrame.Size = UDim2.fromOffset(335, 480)
+MainFrame.Position = UDim2.new(0.5, -167, 0.5, -240)
 MainFrame.BackgroundColor3 = Color3.fromRGB(20, 23, 32)
 MainFrame.BorderSizePixel = 0
 MainFrame.Visible = true
 MainFrame.Parent = ScreenGui
 Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 14)
 
--- Thanh tiêu đề
 local TitleBar = Instance.new("Frame")
 TitleBar.Size = UDim2.new(1, 0, 0, 44)
 TitleBar.BackgroundColor3 = Color3.fromRGB(32, 37, 50)
@@ -179,9 +197,9 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -90, 1, 0)
 Title.Position = UDim2.fromOffset(14, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "Trung Tâm Hide & Seek v2"
+Title.Text = "Trung Tâm Hide & Seek v4.1"
 Title.TextColor3 = Color3.fromRGB(255, 255, 255)
-Title.TextSize = 16
+Title.TextSize = 15
 Title.Font = Enum.Font.GothamBold
 Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Parent = TitleBar
@@ -198,7 +216,6 @@ CloseBtn.Font = Enum.Font.GothamBold
 CloseBtn.Parent = TitleBar
 Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 8)
 
--- Vùng cuộn nội dung
 local Content = Instance.new("ScrollingFrame")
 Content.Size = UDim2.new(1, -20, 1, -56)
 Content.Position = UDim2.fromOffset(10, 50)
@@ -210,7 +227,7 @@ Content.AutomaticCanvasSize = Enum.AutomaticSize.Y
 Content.Parent = MainFrame
 
 local Padding = Instance.new("UIPadding")
-Padding.PaddingBottom = UDim.new(0, 16)
+Padding.PaddingBottom = UDim.new(0, 20)
 Padding.PaddingTop = UDim.new(0, 4)
 Padding.Parent = Content
 
@@ -219,7 +236,6 @@ Layout.Padding = UDim.new(0, 8)
 Layout.SortOrder = Enum.SortOrder.LayoutOrder
 Layout.Parent = Content
 
--- Hàm tạo thành phần GUI
 local function addSection(text)
     local lbl = Instance.new("TextLabel")
     lbl.Size = UDim2.new(1, -10, 0, 26)
@@ -234,7 +250,7 @@ end
 
 local function addStatusLabel(text)
     local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.new(1, -10, 0, 34)
+    lbl.Size = UDim2.new(1, -10, 0, 38)
     lbl.BackgroundColor3 = Color3.fromRGB(28, 32, 44)
     lbl.TextColor3 = Color3.fromRGB(180, 220, 190)
     lbl.TextSize = 12
@@ -264,7 +280,6 @@ local function addToggle(text, initial, callback)
         btn.BackgroundColor3 = on and Color3.fromRGB(45, 115, 78) or Color3.fromRGB(34, 39, 52)
     end
     refresh()
-
     btn.MouseButton1Click:Connect(function()
         on = not on
         refresh()
@@ -284,7 +299,6 @@ local function addButton(text, callback)
     btn.TextXAlignment = Enum.TextXAlignment.Left
     btn.Parent = Content
     Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 8)
-
     btn.MouseButton1Click:Connect(function()
         if callback then callback() end
     end)
@@ -304,7 +318,6 @@ local function addTextBox(placeholder, callback)
     tb.ClearTextOnFocus = false
     tb.Parent = Content
     Instance.new("UICorner", tb).CornerRadius = UDim.new(0, 8)
-
     tb.FocusLost:Connect(function()
         if callback then callback(tb.Text) end
     end)
@@ -354,9 +367,7 @@ local function addSpeedRow(title, values, currentVal, setter)
     end
 end
 
--- ===== LOGIC CÁC TÍNH NĂNG =====
-
--- 1. ESP
+-- ===== CHỨC NĂNG CHÍNH =====
 local function updateESP()
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and p.Character then
@@ -378,7 +389,6 @@ local function updateESP()
     end
 end
 
--- 2. Noclip (sửa lỗi khôi phục CanCollide)
 local function updateNoclip()
     local char = LocalPlayer.Character
     if not char then return end
@@ -396,7 +406,6 @@ local function updateNoclip()
     end
 end
 
--- 3. Tàng hình (sửa để có tác dụng thật)
 local function updateInvisible()
     local char = LocalPlayer.Character
     if not char then return end
@@ -416,7 +425,6 @@ local function updateInvisible()
     end
 end
 
--- 4. Tốc độ & nhảy
 local function applyStats()
     local char = LocalPlayer.Character
     local hum = char and char:FindFirstChildOfClass("Humanoid")
@@ -426,7 +434,6 @@ local function applyStats()
     end
 end
 
--- 5. Bất tử + tắt vùng nguy hiểm
 local function updateHazards()
     if State.Godmode then
         local keywords = {"kill", "lava", "spike", "trap", "damage", "hurt", "danger", "void", "fire"}
@@ -454,7 +461,6 @@ local function updateHazards()
     end
 end
 
--- 6. Chọn Map / Seeker (Remote + bấm nút GUI)
 local function clickGuiContaining(keyword)
     local pg = LocalPlayer:FindFirstChild("PlayerGui")
     if not pg or keyword == "" then return false end
@@ -462,13 +468,9 @@ local function clickGuiContaining(keyword)
     for _, obj in ipairs(pg:GetDescendants()) do
         if obj:IsA("TextButton") or obj:IsA("ImageButton") then
             local txt = ""
-            if obj:IsA("TextButton") then
-                txt = obj.Text:lower()
-            end
+            if obj:IsA("TextButton") then txt = obj.Text:lower() end
             for _, d in ipairs(obj:GetDescendants()) do
-                if d:IsA("TextLabel") then
-                    txt = txt .. " " .. d.Text:lower()
-                end
+                if d:IsA("TextLabel") then txt = txt .. " " .. d.Text:lower() end
             end
             if obj.Name:lower():find(keyword, 1, true) or txt:find(keyword, 1, true) then
                 pcall(function()
@@ -488,15 +490,11 @@ local function fireRemotes(remotes, argsList)
     for _, remote in ipairs(remotes) do
         if remote:IsA("RemoteEvent") then
             for _, args in ipairs(argsList) do
-                pcall(function()
-                    remote:FireServer(table.unpack(args))
-                end)
+                pcall(function() remote:FireServer(table.unpack(args)) end)
             end
         elseif remote:IsA("RemoteFunction") then
             for _, args in ipairs(argsList) do
-                pcall(function()
-                    remote:InvokeServer(table.unpack(args))
-                end)
+                pcall(function() remote:InvokeServer(table.unpack(args)) end)
             end
         end
     end
@@ -505,27 +503,16 @@ end
 local function doMapVote(mapName)
     if mapName == "" then return end
     clickGuiContaining(mapName)
-    fireRemotes(Detected.MapRemotes, {
-        {mapName},
-        {mapName, true},
-        {},
-    })
+    fireRemotes(Detected.MapRemotes, {{mapName}, {mapName, true}, {}})
 end
 
 local function doSeekerVote(seekerName)
     if seekerName == "" then return end
     clickGuiContaining(seekerName)
     local target = Players:FindFirstChild(seekerName)
-    fireRemotes(Detected.SeekerRemotes, {
-        {seekerName},
-        {target},
-        {target and target.Character},
-        {seekerName, true},
-        {},
-    })
+    fireRemotes(Detected.SeekerRemotes, {{seekerName}, {target}, {target and target.Character}, {seekerName, true}, {}})
 end
 
--- 7. Giết người khác không cần là Seeker
 local function killTarget(targetPlayer)
     if not targetPlayer or targetPlayer == LocalPlayer then return end
     local char = targetPlayer.Character
@@ -533,37 +520,21 @@ local function killTarget(targetPlayer)
     local hum = char:FindFirstChildOfClass("Humanoid")
     local hrp = char:FindFirstChild("HumanoidRootPart")
 
-    -- 7.1 Bắn mọi Remote nghi là Kill/Tag với nhiều kiểu tham số
     fireRemotes(Detected.KillRemotes, {
-        {targetPlayer},
-        {char},
-        {hum},
-        {hrp},
-        {targetPlayer.Name},
-        {targetPlayer, true},
-        {char, true},
-        {true},
-        {},
+        {targetPlayer}, {char}, {hum}, {hrp},
+        {targetPlayer.Name}, {targetPlayer, true}, {char, true}, {true}, {}
     })
 
-    -- 7.2 Thử clone tool/weapon của Seeker nếu có trong ReplicatedStorage
     for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
         if obj:IsA("Tool") and not LocalPlayer.Backpack:FindFirstChild(obj.Name) then
             local n = obj.Name:lower()
             if n:find("tag") or n:find("seeker") or n:find("kill") or n:find("sword") or n:find("bat") then
-                pcall(function()
-                    obj:Clone().Parent = LocalPlayer.Backpack
-                end)
+                pcall(function() obj:Clone().Parent = LocalPlayer.Backpack end)
             end
         end
     end
 
-    -- 7.3 Fallback cục bộ để thấy hiệu ứng chết ngay trên màn hình
-    if hum then
-        pcall(function()
-            hum.Health = 0
-        end)
-    end
+    if hum then pcall(function() hum.Health = 0 end) end
 end
 
 local function getNearestPlayer(maxDist)
@@ -583,13 +554,12 @@ local function getNearestPlayer(maxDist)
     return nearest
 end
 
--- 8. Tele nhận xu
 local function teleportToCoins(limit)
     local char = LocalPlayer.Character
     local hrp = char and char:FindFirstChild("HumanoidRootPart")
     if not hrp then return end
     if #Detected.Coins == 0 then refreshCoins() end
-
+    markSelfTeleport()
     local count = 0
     for _, coin in ipairs(Detected.Coins) do
         if coin and coin.Parent and coin.Transparency < 1 then
@@ -609,10 +579,122 @@ local function teleportToCoins(limit)
     end
 end
 
--- ===== VÒNG LẶP CHÍNH =====
+-- ===== ANTI GAME =====
+local function setupAntiAFK()
+    pcall(function()
+        LocalPlayer.Idled:Connect(function()
+            if State.AntiAFK then
+                local vu = game:GetService("VirtualUser")
+                vu:CaptureController()
+                vu:ClickButton2(Vector2.new())
+            end
+        end)
+    end)
+end
+
+local function setupAntiKick()
+    pcall(function()
+        if hookfunction then
+            local oldKick = LocalPlayer.Kick
+            hookfunction(oldKick, function(...)
+                if State.AntiKick then return end
+                return oldKick(...)
+            end)
+        else
+            LocalPlayer.Kick = function()
+                if State.AntiKick then return end
+            end
+        end
+    end)
+end
+
+-- ===== ANTI ROBLOX =====
+local function setupAdvancedAntiKick()
+    pcall(function()
+        local mt = getrawmetatable and getrawmetatable(game)
+        if not mt then return end
+        local oldNamecall = mt.__namecall
+        setreadonly(mt, false)
+        mt.__namecall = newcclosure(function(self, ...)
+            local method = getnamecallmethod()
+            if method == "Kick" and State.AntiRobloxKick then
+                warn("[ANTI-ROBLOX] Đã chặn lệnh Kick!")
+                return
+            end
+            if (method == "FireServer" or method == "InvokeServer") then
+                local name = tostring(self):lower()
+                if State.AntiRobloxBan and (name:find("ban") or name:find("kick") or name:find("anticheat") or name:find("ac")) then
+                    warn("[ANTI-ROBLOX] Đã chặn Remote đáng ngờ:", tostring(self))
+                    return
+                end
+            end
+            return oldNamecall(self, ...)
+        end)
+        setreadonly(mt, true)
+    end)
+end
+
+local function setupAntiDisconnect()
+    pcall(function()
+        local net = game:GetService("NetworkClient")
+        local oldDisc = net.Disconnect
+        if oldDisc then
+            net.Disconnect = function(self, ...)
+                if State.AntiRobloxBan then
+                    warn("[ANTI-ROBLOX] Đã chặn Disconnect!")
+                    return
+                end
+                return oldDisc(self, ...)
+            end
+        end
+    end)
+end
+
+local function setupAntiDetection()
+    pcall(function()
+        if getgenv then
+            local oldGetGenv = getgenv
+            getgenv = function()
+                local env = oldGetGenv()
+                env.DELTA = nil
+                env.Delta = nil
+                env.is_sirius = nil
+                return env
+            end
+        end
+        if identifyexecutor then
+            identifyexecutor = function() return "Roblox" end
+        end
+    end)
+end
+
+local function disableLocalAntiCheat()
+    if not State.DisableLocalAntiCheat then return end
+    for _, obj in ipairs(LocalPlayer.PlayerScripts:GetDescendants()) do
+        if obj:IsA("LocalScript") then
+            local name = obj.Name:lower()
+            if name:find("anti") or name:find("cheat") or name:find("ac") then
+                pcall(function() obj.Disabled = true end)
+            end
+        end
+    end
+end
+
+local function applyFakeData()
+    if not State.FakeData then return end
+    -- Chỗ trống để mở rộng nếu cần gửi giá trị giả lập
+end
+
+-- ===== KHỞI TẠO HỆ THỐNG =====
 refreshDetection()
 refreshCoins()
+setupAntiAFK()
+setupAntiKick()
+setupAdvancedAntiKick()
+setupAntiDisconnect()
+setupAntiDetection()
 
+-- Vòng lặp chính
 task.spawn(function()
     while task.wait(0.2) do
         updateESP()
@@ -620,39 +702,26 @@ task.spawn(function()
         updateInvisible()
         applyStats()
 
-        -- Bất tử
         if State.Godmode then
             local char = LocalPlayer.Character
             local hum = char and char:FindFirstChildOfClass("Humanoid")
             if hum then
-                if hum.MaxHealth < 100000 then
-                    hum.MaxHealth = 100000
-                end
-                if hum.Health < hum.MaxHealth then
-                    hum.Health = hum.MaxHealth
-                end
+                if hum.MaxHealth < 100000 then hum.MaxHealth = 100000 end
+                if hum.Health < hum.MaxHealth then hum.Health = hum.MaxHealth end
             end
         end
 
-        -- Kill Aura
         if State.KillAura then
             local target = getNearestPlayer(12)
-            if target then
-                killTarget(target)
-            end
+            if target then killTarget(target) end
         end
 
-        -- Tự vote map / seeker
-        if State.AutoMapVote and State.PreferredMap ~= "" then
-            doMapVote(State.PreferredMap)
-        end
-        if State.AutoSeekerVote and State.PreferredSeeker ~= "" then
-            doSeekerVote(State.PreferredSeeker)
-        end
+        if State.AutoMapVote and State.PreferredMap ~= "" then doMapVote(State.PreferredMap) end
+        if State.AutoSeekerVote and State.PreferredSeeker ~= "" then doSeekerVote(State.PreferredSeeker) end
     end
 end)
 
--- Vòng lặp tele xu riêng để đỡ lag
+-- Tele xu
 task.spawn(function()
     while task.wait(0.4) do
         if State.AutoCollect then
@@ -662,11 +731,88 @@ task.spawn(function()
     end
 end)
 
--- Vòng lặp quét vùng nguy hiểm định kỳ khi bật Godmode
+-- Vùng nguy hiểm
 task.spawn(function()
     while task.wait(2) do
-        if State.Godmode then
-            updateHazards()
+        if State.Godmode then updateHazards() end
+        disableLocalAntiCheat()
+        applyFakeData()
+    end
+end)
+
+-- Anti-Void & Lưu vị trí
+RunService.Heartbeat:Connect(function()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if hum and hum.FloorMaterial ~= Enum.Material.Air and hrp.Position.Y > 5 then
+        lastSafeCFrame = hrp.CFrame
+    end
+    if State.AntiVoid and (hrp.Position.Y < -50 or hrp.Position.Y < (Workspace.FallenPartsDestroyHeight + 30)) then
+        if lastSafeCFrame then
+            markSelfTeleport()
+            hrp.AssemblyLinearVelocity = Vector3.zero
+            hrp.CFrame = lastSafeCFrame + Vector3.new(0, 3, 0)
+        end
+    end
+end)
+
+-- Anti-Seeker
+task.spawn(function()
+    while task.wait(0.1) do
+        if not State.AntiSeeker then continue end
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hrp or not hum then continue end
+        local needEscape = hum.Health < hum.MaxHealth * 0.95
+        if not needEscape then
+            for _, p in ipairs(Players:GetPlayers()) do
+                if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                    if (p.Character.HumanoidRootPart.Position - hrp.Position).Magnitude < 8 then
+                        needEscape = true
+                        break
+                    end
+                end
+            end
+        end
+        if needEscape then
+            pcall(function() hum.Health = hum.MaxHealth end)
+            if lastSafeCFrame then
+                markSelfTeleport()
+                hrp.CFrame = lastSafeCFrame + Vector3.new(math.random(-15, 15), 5, math.random(-15, 15))
+            end
+        end
+    end
+end)
+
+-- Anti-Freeze/Drag/Teleport cưỡng bức
+task.spawn(function()
+    while task.wait(0.15) do
+        local char = LocalPlayer.Character
+        local hrp = char and char:FindFirstChild("HumanoidRootPart")
+        local hum = char and char:FindFirstChildOfClass("Humanoid")
+        if not hrp or not hum then continue end
+
+        if State.AntiFreeze then
+            if hrp.Anchored then hrp.Anchored = false end
+            if hum.WalkSpeed <= 1 and State.WalkSpeed > 1 then hum.WalkSpeed = State.WalkSpeed end
+        end
+
+        if State.AntiDrag and lastSafeCFrame and os.clock() > allowTeleportUntil then
+            if (hrp.Position - lastSafeCFrame.Position).Magnitude > 60 then
+                markSelfTeleport()
+                hrp.CFrame = lastSafeCFrame + Vector3.new(0, 3, 0)
+            end
+        end
+
+        if State.AntiRobloxTeleport and lastSafeCFrame and os.clock() > allowTeleportUntil then
+            if (hrp.Position - lastSafeCFrame.Position).Magnitude > 500 then
+                warn("[ANTI-ROBLOX] Chống teleport cưỡng bức!")
+                markSelfTeleport()
+                hrp.CFrame = lastSafeCFrame + Vector3.new(0, 3, 0)
+            end
         end
     end
 end)
@@ -676,32 +822,30 @@ UserInputService.JumpRequest:Connect(function()
     if State.InfiniteJump then
         local char = LocalPlayer.Character
         local hum = char and char:FindFirstChildOfClass("Humanoid")
-        if hum then
-            pcall(function()
-                hum:ChangeState(Enum.HumanoidStateType.Jumping)
-            end)
-        end
+        if hum then pcall(function() hum:ChangeState(Enum.HumanoidStateType.Jumping) end) end
     end
 end)
 
--- Xử lý khi nhân vật hồi sinh
-LocalPlayer.CharacterAdded:Connect(function(char)
+-- Hồi sinh nhân vật
+LocalPlayer.CharacterAdded:Connect(function()
     task.wait(1)
     table.clear(origCanCollide)
     table.clear(origTransparency)
+    lastSafeCFrame = nil
     applyStats()
     updateESP()
     updateNoclip()
     updateInvisible()
 end)
 
--- ===== CÁC MỤC TRONG MENU =====
+-- ===== DỰNG MENU =====
 local statusLabel
 local function updateStatus()
     if statusLabel then
         statusLabel.Text = string.format(
-            "  Remote Map: %d | Seeker: %d | Kill: %d | Xu: %d",
-            #Detected.MapRemotes, #Detected.SeekerRemotes, #Detected.KillRemotes, #Detected.Coins
+            "  Map:%d | Seeker:%d | Kill:%d | Xu:%d | Anti:%s",
+            #Detected.MapRemotes, #Detected.SeekerRemotes, #Detected.KillRemotes, #Detected.Coins,
+            (State.AntiSeeker or State.AntiVoid or State.AntiAFK) and "ON" or "OFF"
         )
     end
 end
@@ -709,80 +853,68 @@ end
 statusLabel = addStatusLabel("Đang quét...")
 updateStatus()
 
-addSection("Chọn Map & Người Săn")
-addTextBox("Nhập tên Map muốn chọn...", function(text)
-    State.PreferredMap = text
-end)
-addToggle("Tự động chọn Map ưu tiên", false, function(v)
-    State.AutoMapVote = v
-end)
-addButton("Chọn Map ngay bây giờ", function()
-    refreshDetection()
-    doMapVote(State.PreferredMap)
-    updateStatus()
+addSection("Anti Game (Chống Bị Bắt)")
+addToggle("Anti-AFK (Chống treo máy)", true, function(v) State.AntiAFK = v; updateStatus() end)
+addToggle("Anti-Void (Chống rơi vực)", true, function(v) State.AntiVoid = v; updateStatus() end)
+addToggle("Anti-Seeker (Chống bị bắt)", false, function(v) State.AntiSeeker = v; updateStatus() end)
+addToggle("Anti-Kick (Client)", true, function(v) State.AntiKick = v end)
+addToggle("Anti-Freeze (Chống khóa)", false, function(v) State.AntiFreeze = v end)
+addToggle("Anti-Drag (Chống kéo đi)", false, function(v) State.AntiDrag = v end)
+addButton("Lưu vị trí an toàn ngay", function()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if hrp then lastSafeCFrame = hrp.CFrame end
 end)
 
-addTextBox("Nhập tên người muốn làm Seeker...", function(text)
-    State.PreferredSeeker = text
+addSection("Anti Roblox (Chống Cơ Chế Roblox)")
+addToggle("Anti-Kick / Anti-Ban nâng cao", true, function(v) State.AntiRobloxKick = v; State.AntiRobloxBan = v end)
+addToggle("Anti-Disconnect (Chống ngắt kết nối)", true, function(v) State.AntiRobloxBan = v end)
+addToggle("Anti-Teleport cưỡng bức", true, function(v) State.AntiRobloxTeleport = v end)
+addToggle("Chống phát hiện Executor", true, function(v) State.AntiDetection = v end)
+addToggle("Tắt LocalScript Anti-Cheat", true, function(v) State.DisableLocalAntiCheat = v end)
+addToggle("Giả lập dữ liệu (Fake Data)", true, function(v) State.FakeData = v end)
+
+addSection("Chọn Map & Người Săn")
+addTextBox("Nhập tên Map muốn chọn...", function(text) State.PreferredMap = text end)
+addToggle("Tự động chọn Map ưu tiên", false, function(v) State.AutoMapVote = v end)
+addButton("Chọn Map ngay bây giờ", function()
+    refreshDetection(); doMapVote(State.PreferredMap); updateStatus()
 end)
-addToggle("Tự động vote người săn", false, function(v)
-    State.AutoSeekerVote = v
-end)
+addTextBox("Nhập tên người muốn làm Seeker...", function(text) State.PreferredSeeker = text end)
+addToggle("Tự động vote người săn", false, function(v) State.AutoSeekerVote = v end)
 addButton("Vote người săn ngay", function()
-    refreshDetection()
-    doSeekerVote(State.PreferredSeeker)
-    updateStatus()
+    refreshDetection(); doSeekerVote(State.PreferredSeeker); updateStatus()
 end)
 
 addSection("Giết Người Khác (Không cần Seeker)")
-addToggle("Kill Aura (Tự động giết gần)", false, function(v)
-    State.KillAura = v
-end)
+addToggle("Kill Aura (Tự động giết gần)", false, function(v) State.KillAura = v end)
 addButton("Giết người gần nhất ngay", function()
     refreshDetection()
     local target = getNearestPlayer(9999)
-    if target then
-        killTarget(target)
-    end
+    if target then killTarget(target) end
     updateStatus()
 end)
 addButton("Giết tất cả người chơi (Thử nghiệm)", function()
     refreshDetection()
     for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LocalPlayer then
-            killTarget(p)
-        end
+        if p ~= LocalPlayer then killTarget(p) end
     end
     updateStatus()
 end)
 
 addSection("Tele Nhận Xu / Credit")
-addToggle("Tự động Tele nhận xu", false, function(v)
-    State.AutoCollect = v
-    if v then refreshCoins() end
-end)
+addToggle("Tự động Tele nhận xu", false, function(v) State.AutoCollect = v; if v then refreshCoins() end end)
 addButton("Tele nhận xu ngay", function()
-    refreshCoins()
-    teleportToCoins(10)
-    updateStatus()
+    refreshCoins(); teleportToCoins(10); updateStatus()
 end)
 
 addSection("Bất Tử & Hiển Thị")
-addToggle("Bất tử (Godmode)", false, function(v)
-    State.Godmode = v
-    if v then updateHazards() else updateHazards() end
-end)
-addToggle("Bật ESP (Highlight người chơi)", false, function(v)
-    State.ESP = v
-end)
+addToggle("Bất tử (Godmode)", false, function(v) State.Godmode = v; updateHazards() end)
+addToggle("Bật ESP (Highlight người chơi)", false, function(v) State.ESP = v end)
 
 addSection("Nhân Vật")
-addSpeedRow("Tốc độ đi bộ", {16, 30, 50, 100, 200}, 16, function(v)
-    State.WalkSpeed = v
-end)
-addSpeedRow("Lực nhảy", {50, 80, 120, 200}, 50, function(v)
-    State.JumpPower = v
-end)
+addSpeedRow("Tốc độ đi bộ", {16, 30, 50, 100, 200}, 16, function(v) State.WalkSpeed = v end)
+addSpeedRow("Lực nhảy", {50, 80, 120, 200}, 50, function(v) State.JumpPower = v end)
 addToggle("Nhảy vô hạn", false, function(v) State.InfiniteJump = v end)
 addToggle("Noclip (Xuyên tường)", false, function(v) State.Noclip = v end)
 addToggle("Tàng hình", false, function(v) State.Invisible = v end)
@@ -796,22 +928,18 @@ addButton("Dịch chuyển đến người chơi gần nhất", function()
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LocalPlayer and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
             local d = (p.Character.HumanoidRootPart.Position - hrp.Position).Magnitude
-            if d < minDist then
-                minDist = d
-                nearest = p
-            end
+            if d < minDist then minDist = d; nearest = p end
         end
     end
     if nearest then
+        markSelfTeleport()
         hrp.CFrame = nearest.Character.HumanoidRootPart.CFrame + Vector3.new(0, 3, 0)
     end
 end)
 
 addSection("Cài Đặt & Fix Lỗi")
-addButton("Quét lại Remote & Xu (Kiểm tra)", function()
-    refreshDetection()
-    refreshCoins()
-    updateStatus()
+addButton("Quét lại Remote & Xu", function()
+    refreshDetection(); refreshCoins(); updateStatus()
 end)
 addButton("Khôi phục nhân vật (Fix kẹt/Noclip)", function()
     local char = LocalPlayer.Character
@@ -821,6 +949,7 @@ addButton("Khôi phục nhân vật (Fix kẹt/Noclip)", function()
                 part.CanCollide = true
                 part.Transparency = 0
                 part.LocalTransparencyModifier = 0
+                part.Anchored = false
             end
         end
     end
@@ -829,12 +958,12 @@ addButton("Khôi phục nhân vật (Fix kẹt/Noclip)", function()
     table.clear(origCanCollide)
     table.clear(origTransparency)
 end)
-addButton("Bật Fullbright (Tăng ánh sáng)", function()
+addButton("Bật Fullbright", function()
     Lighting.Ambient = Color3.fromRGB(255, 255, 255)
     Lighting.OutdoorAmbient = Color3.fromRGB(255, 255, 255)
     Lighting.Brightness = 2
 end)
-addButton("Tắt Fullbright (Khôi phục)", function()
+addButton("Tắt Fullbright", function()
     Lighting.Ambient = State.OrigLighting.Ambient
     Lighting.OutdoorAmbient = State.OrigLighting.OutdoorAmbient
     Lighting.Brightness = State.OrigLighting.Brightness
@@ -858,11 +987,10 @@ CloseBtn.MouseButton1Click:Connect(function()
     updateMenu()
 end)
 
--- Cập nhật lại số liệu sau 1 giây
 task.delay(1, function()
     refreshDetection()
     refreshCoins()
     updateStatus()
 end)
 
-print("[Trung Tâm Hide & Seek v2] Đã tải thành công! Nhấn '☰ Mở Menu' để sử dụng.")
+print("[Trung Tâm Hide & Seek v4.1] Đã gộp đầy đủ tính năng + Anti Game + Anti Roblox!")
