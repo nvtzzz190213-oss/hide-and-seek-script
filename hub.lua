@@ -1,7 +1,7 @@
 --[[
-    PETAPETA AUTO HUB v1.1 FIXED
-    Light UI | Mobile + PC | Tự động hóa game PETAPETA (Omochi_Studio)
-    Fix lỗi không hiện menu + Tự quét đồ + Auto chơi + ESP + Cảnh báo
+    DONT SLIP AUTO HUB v1.0
+    Tự động hóa cho game kinh dị DONT SLIP (Wakeap Studio)
+    Tương thích: Delta Executor (Mobile + PC)
 ]]
 
 local Players = game:GetService("Players")
@@ -16,7 +16,7 @@ local Stats = game:GetService("Stats")
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
-local old = PG:FindFirstChild("PetapetaAutoGui")
+local old = PG:FindFirstChild("DontSlipGui")
 if old then old:Destroy() end
 
 local C = {
@@ -31,24 +31,20 @@ local C = {
     Red       = Color3.fromRGB(225,70,70),
     Green     = Color3.fromRGB(40,180,99),
     Gold      = Color3.fromRGB(245,180,40),
-    Orange    = Color3.fromRGB(255,130,0),
-    Purple    = Color3.fromRGB(155,89,182)
+    Orange    = Color3.fromRGB(255,130,0)
 }
 
 local S = {
     -- ESP
     ESP_Monster = false,
     ESP_Key = false,
-    ESP_Box = false,
-    ESP_Safe = false,
-    ESP_Doll = false,
-    ESP_Door = false,
     ESP_Item = false,
+    ESP_Door = false,
     ESP_Distance = true,
     Alert = true,
-    AlertDist = 45,
+    AlertDist = 40,
 
-    -- Auto play
+    -- Auto Play
     AutoPlay = false,
     AutoKey = true,
     AutoPrompt = true,
@@ -83,11 +79,8 @@ local espCache = {}
 local found = {
     Monster = nil,
     Keys = {},
-    Boxes = {},
-    Safes = {},
-    Dolls = {},
-    Doors = {},
-    Items = {}
+    Items = {},
+    Doors = {}
 }
 local scanning = false
 local lastScan = 0
@@ -115,7 +108,7 @@ local function refreshCollideCache()
 end
 
 --==================================================
--- QUÉT ĐỐI TƯỢNG TRONG GAME (BẤT ĐỒNG BỘ)
+-- QUÉT ĐỐI TƯỢNG (BẤT ĐỒNG BỘ)
 --==================================================
 local function lowerHas(str, list)
     local low = str:lower()
@@ -125,13 +118,10 @@ local function lowerHas(str, list)
     return false
 end
 
-local MONSTER_KW = {"petapeta","peta","monster","entity","ghost","chaser","killer","ai","enemy","quái"}
-local KEY_KW     = {"key","chia","chìa","card","thẻ"}
-local BOX_KW     = {"ofuda","box","hop","hòm","chest","bag","talisman","charm"}
-local SAFE_KW    = {"safe","ket","két","locker","cabinet","tủ"}
-local DOLL_KW    = {"doll","bup","búp","figure","statue"}
-local DOOR_KW    = {"door","gate","exit","thoat","thoát","cua","cửa","elevator","portal"}
-local ITEM_KW    = {"item","pickup","coin","zen","gem","reward","paper","note","clue","fuse","battery"}
+local MONSTER_KW = {"monster","entity","creature","dog","hound","chaser","ai","enemy","quái","petapeta"}
+local KEY_KW     = {"key","chia","chìa","card","thẻ","token"}
+local DOOR_KW    = {"door","gate","exit","thoat","thoát","cua","cửa","elevator","portal","vent"}
+local ITEM_KW    = {"item","pickup","coin","zen","gem","reward","paper","note","clue","fuse","battery","tool"}
 
 local function scanWorld(force)
     if scanning then return end
@@ -141,7 +131,7 @@ local function scanWorld(force)
     scanning = true
 
     task.spawn(function()
-        local kList, bList, sList, dList, drList, iList = {}, {}, {}, {}, {}, {}
+        local kList, iList, drList = {}, {}, {}
         local mTarget = nil
         local count = 0
         local myChar = char()
@@ -158,19 +148,11 @@ local function scanWorld(force)
                             if r then mTarget = obj end
                         end
                     end
-                    if lowerHas(obj.Name, DOLL_KW) then
-                        local r = obj:FindFirstChildWhichIsA("BasePart")
-                        if r then table.insert(dList, obj) end
-                    end
                 elseif obj:IsA("BasePart") and obj.Transparency < 1 then
                     if not (myChar and obj:IsDescendantOf(myChar)) then
                         local n = obj.Name
                         if lowerHas(n, KEY_KW) then
                             table.insert(kList, obj)
-                        elseif lowerHas(n, BOX_KW) then
-                            table.insert(bList, obj)
-                        elseif lowerHas(n, SAFE_KW) then
-                            table.insert(sList, obj)
                         elseif lowerHas(n, DOOR_KW) then
                             table.insert(drList, obj)
                         elseif lowerHas(n, ITEM_KW) then
@@ -185,13 +167,10 @@ local function scanWorld(force)
 
         found.Monster = mTarget
         found.Keys = kList
-        found.Boxes = bList
-        found.Safes = sList
-        found.Dolls = dList
-        found.Doors = drList
         found.Items = iList
+        found.Doors = drList
         scanning = false
-        log("Quét: " .. #kList .. " chìa | " .. #bList .. " hòm | " .. #sList .. " két | " .. #iList .. " item")
+        log("Quét: " .. #kList .. " chìa | " .. #iList .. " item | " .. #drList .. " cửa")
     end)
 end
 
@@ -257,11 +236,8 @@ local function updateESP()
         if not ad or not ad.Parent then removeESP(ad) end
     end
 
-    if S.ESP_Monster and found.Monster then addESP(found.Monster, "PETAPETA", C.Red) end
+    if S.ESP_Monster and found.Monster then addESP(found.Monster, "QUÁI VẬT", C.Red) end
     if S.ESP_Key then for _, o in ipairs(found.Keys) do addESP(o, "Chìa khóa", C.Gold) end end
-    if S.ESP_Box then for _, o in ipairs(found.Boxes) do addESP(o, "Hòm/Ofuda", C.Teal) end end
-    if S.ESP_Safe then for _, o in ipairs(found.Safes) do addESP(o, "Két sắt", C.Orange) end end
-    if S.ESP_Doll then for _, o in ipairs(found.Dolls) do addESP(o, "Búp bê", C.Purple) end end
     if S.ESP_Door then for _, o in ipairs(found.Doors) do addESP(o, "Cửa/Thoát", C.Green) end end
     if S.ESP_Item then for _, o in ipairs(found.Items) do addESP(o, "Vật phẩm", Color3.fromRGB(0,220,255)) end end
 
@@ -334,7 +310,6 @@ local function runAutoPlay()
     local root = hrp()
     if not root then return end
 
-    -- Ưu tiên né quái nếu bật Auto Escape
     if S.AutoEscape and found.Monster then
         local mPos = getPos(found.Monster)
         if mPos and (mPos - root.Position).Magnitude < 28 then
@@ -342,7 +317,7 @@ local function runAutoPlay()
             if dir.Magnitude < 1 then dir = Vector3.new(1,0,0) end
             root.CFrame = CFrame.new(root.Position + dir.Unit * 35 + Vector3.new(0, 4, 0))
             root.AssemblyLinearVelocity = Vector3.zero
-            log("Auto Escape khỏi PETAPETA!")
+            log("Auto Escape khỏi quái vật!")
             return
         end
     end
@@ -350,14 +325,10 @@ local function runAutoPlay()
     local target = nil
     if S.AutoKey and #found.Keys > 0 then
         target = findNearestFromList(found.Keys)
-    elseif #found.Boxes > 0 then
-        target = findNearestFromList(found.Boxes)
-    elseif #found.Safes > 0 then
-        target = findNearestFromList(found.Safes)
     elseif #found.Items > 0 then
         target = findNearestFromList(found.Items)
-    elseif #found.Dolls > 0 then
-        target = findNearestFromList(found.Dolls)
+    elseif #found.Doors > 0 then
+        target = findNearestFromList(found.Doors)
     end
 
     if target then
@@ -402,10 +373,10 @@ local function applyMove()
 end
 
 --==================================================
--- GIAO DIỆN LIGHT UI CHUẨN
+-- GIAO DIỆN LIGHT UI
 --==================================================
 local GUI = Instance.new("ScreenGui")
-GUI.Name = "PetapetaAutoGui"
+GUI.Name = "DontSlipGui"
 GUI.ResetOnSpawn = false
 GUI.IgnoreGuiInset = true
 GUI.DisplayOrder = 9999
@@ -439,7 +410,6 @@ local function stroke(obj, color, thickness)
     return s
 end
 
--- Kéo thả
 local dragState = nil
 local function makeDraggable(frame, handle)
     handle.Active = true
@@ -471,7 +441,6 @@ UserInputService.InputEnded:Connect(function(input)
     end
 end)
 
--- Cửa sổ chính
 local Window = Instance.new("Frame", GUI)
 Window.Size = UDim2.fromOffset(520, 280)
 Window.Position = UDim2.new(0.5, -260, 0.5, -140)
@@ -483,12 +452,11 @@ Window.ZIndex = 10
 corner(Window, 10)
 stroke(Window, C.Border, 1.5)
 
--- Nút đóng/mở hình chữ nhật ngang
 local ToggleBar = Instance.new("TextButton", GUI)
 ToggleBar.Size = UDim2.fromOffset(136, 34)
 ToggleBar.Position = UDim2.new(0, 10, 0, 62)
 ToggleBar.BackgroundColor3 = C.White
-ToggleBar.Text = "☰ PETAPETA HUB"
+ToggleBar.Text = "☰ DONT SLIP HUB"
 ToggleBar.TextColor3 = C.TextDark
 ToggleBar.Font = Enum.Font.GothamBold
 ToggleBar.TextSize = 11
@@ -505,7 +473,7 @@ local function toggleMenu()
     lastToggle = os.clock()
     uiOpen = not uiOpen
     Window.Visible = uiOpen
-    ToggleBar.Text = uiOpen and "☰ PETAPETA HUB" or "☰ MỞ MENU"
+    ToggleBar.Text = uiOpen and "☰ DONT SLIP HUB" or "☰ MỞ MENU"
     ToggleBar.BackgroundColor3 = uiOpen and C.White or C.TealLight
     ToggleBar.TextColor3 = uiOpen and C.TextDark or C.Teal
 end
@@ -539,7 +507,6 @@ UserInputService.InputEnded:Connect(function(input)
 end)
 ToggleBar.MouseButton1Click:Connect(toggleMenu)
 
--- TopBar
 local Top = Instance.new("Frame", Window)
 Top.Size = UDim2.new(1, 0, 0, 30)
 Top.BackgroundColor3 = C.White
@@ -553,7 +520,7 @@ local Title = Instance.new("TextLabel", Top)
 Title.Size = UDim2.new(1, -65, 1, 0)
 Title.Position = UDim2.fromOffset(30, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "PETAPETA AUTO • v1.1"
+Title.Text = "DONT SLIP AUTO • v1.0"
 Title.TextColor3 = C.TextDark
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 11
@@ -581,7 +548,6 @@ Power.MouseButton1Click:Connect(function()
     ToggleBar.Text = "☰ MỞ MENU"
 end)
 
--- Sidebar
 local Sidebar = Instance.new("ScrollingFrame", Window)
 Sidebar.Position = UDim2.fromOffset(0, 30)
 Sidebar.Size = UDim2.fromOffset(88, 222)
@@ -594,7 +560,6 @@ Sidebar.ZIndex = 11
 local sl = Instance.new("UIListLayout", Sidebar); sl.Padding = UDim.new(0, 3); sl.SortOrder = Enum.SortOrder.LayoutOrder
 local sp = Instance.new("UIPadding", Sidebar); sp.PaddingTop = UDim.new(0, 5); sp.PaddingLeft = UDim.new(0, 3); sp.PaddingRight = UDim.new(0, 3)
 
--- Right Body
 local Right = Instance.new("Frame", Window)
 Right.Position = UDim2.fromOffset(88, 30)
 Right.Size = UDim2.new(1, -88, 1, -60)
@@ -617,7 +582,6 @@ bp.PaddingLeft = UDim.new(0, 7); bp.PaddingRight = UDim.new(0, 7)
 bp.PaddingTop = UDim.new(0, 5); bp.PaddingBottom = UDim.new(0, 8)
 local bl = Instance.new("UIListLayout", Body); bl.Padding = UDim.new(0, 6); bl.SortOrder = Enum.SortOrder.LayoutOrder
 
--- Bottom Bar
 local Bottom = Instance.new("Frame", Window)
 Bottom.Position = UDim2.new(0, 88, 1, -28)
 Bottom.Size = UDim2.new(1, -88, 0, 28)
@@ -630,7 +594,6 @@ btl.HorizontalAlignment = Enum.HorizontalAlignment.Center
 btl.VerticalAlignment = Enum.VerticalAlignment.Center
 btl.Padding = UDim.new(0, 4)
 
--- Builders
 local toggleCallbacks = {}
 local function groupTitle(text)
     local t = Instance.new("TextLabel", Body)
@@ -759,9 +722,6 @@ local function clearBody()
     end
 end
 
---==================================================
--- CÁC TAB MENU
---==================================================
 local sideButtons = {}
 
 local function renderTab(tab)
@@ -775,13 +735,10 @@ local function renderTab(tab)
     if tab == "ESP" then
         groupTitle("HIỂN THỊ QUA TƯỜNG")
         local g = grid()
-        toggle(g, "ESP PETAPETA (Quái)", "ESP_Monster")
+        toggle(g, "ESP Quái vật (Monster)", "ESP_Monster")
         toggle(g, "ESP Chìa khóa", "ESP_Key")
-        toggle(g, "ESP Hòm / Ofuda", "ESP_Box")
-        toggle(g, "ESP Két sắt", "ESP_Safe")
-        toggle(g, "ESP Búp bê", "ESP_Doll")
+        toggle(g, "ESP Vật phẩm", "ESP_Item")
         toggle(g, "ESP Cửa / Lối thoát", "ESP_Door")
-        toggle(g, "ESP Vật phẩm / Prompt", "ESP_Item")
         toggle(g, "Hiện khoảng cách [m]", "ESP_Distance")
         toggle(g, "Cảnh báo quái gần", "Alert")
 
@@ -791,15 +748,14 @@ local function renderTab(tab)
             scanWorld(true)
         end, C.Teal)
         action(g2, "Tắt toàn bộ ESP", function()
-            S.ESP_Monster = false; S.ESP_Key = false; S.ESP_Box = false
-            S.ESP_Safe = false; S.ESP_Doll = false; S.ESP_Door = false; S.ESP_Item = false
+            S.ESP_Monster = false; S.ESP_Key = false; S.ESP_Item = false; S.ESP_Door = false
             clearESP()
             for _, r in pairs(toggleCallbacks) do pcall(r) end
             log("Đã tắt toàn bộ ESP")
         end, C.Red)
 
     elseif tab == "TỰ ĐỘNG" then
-        groupTitle("TỰ CHƠI GAME PETAPETA")
+        groupTitle("TỰ CHƠI GAME DONT SLIP")
         local g = grid()
         toggle(g, "Bật Auto Chơi (Tele + Nhặt đồ)", "AutoPlay", function(v)
             if v then scanWorld(true); log("Bắt đầu Auto Play") end
@@ -821,11 +777,6 @@ local function renderTab(tab)
             local t = findNearestFromList(found.Keys)
             if t then interactObject(t); log("Tele tới chìa khóa") else log("Không có chìa khóa") end
         end, C.Gold)
-        action(g2, "📦 Tele tới Hòm/Két gần nhất", function()
-            scanWorld(true); task.wait(0.15)
-            local t = findNearestFromList(found.Boxes) or findNearestFromList(found.Safes)
-            if t then interactObject(t); log("Tele tới hòm/két") else log("Không có hòm/két") end
-        end, C.Teal)
         action(g2, "🚪 Tele tới Cửa/Thoát gần nhất", function()
             scanWorld(true); task.wait(0.15)
             local t = findNearestFromList(found.Doors)
@@ -911,7 +862,6 @@ for i, name in ipairs(tabs) do
     b.MouseButton1Click:Connect(function() renderTab(name) end)
 end
 
--- Quick buttons
 local function quickButton(text, cb)
     local b = Instance.new("TextButton", Bottom)
     b.Size = UDim2.fromOffset(60, 20)
@@ -931,8 +881,7 @@ quickButton("⚡ ĐỒ", function()
 end)
 quickButton("🧹 ESP OFF", function()
     clearESP()
-    S.ESP_Monster = false; S.ESP_Key = false; S.ESP_Box = false
-    S.ESP_Safe = false; S.ESP_Doll = false; S.ESP_Door = false; S.ESP_Item = false
+    S.ESP_Monster = false; S.ESP_Key = false; S.ESP_Item = false; S.ESP_Door = false
     for _, r in pairs(toggleCallbacks) do pcall(r) end
 end)
 quickButton("🛡 FIX", function()
@@ -958,7 +907,6 @@ quickButton("☀ SÁNG", function()
     if toggleCallbacks.Fullbright then toggleCallbacks.Fullbright() end
 end)
 
--- Cảnh báo quái
 local AlertLabel = Instance.new("TextLabel", GUI)
 AlertLabel.Size = UDim2.fromOffset(240, 28)
 AlertLabel.Position = UDim2.new(0.5, -120, 0, 34)
@@ -971,7 +919,6 @@ AlertLabel.Visible = false
 AlertLabel.ZIndex = 90
 corner(AlertLabel, 8)
 
--- HUD
 local HUD = Instance.new("Frame", GUI)
 HUD.Size = UDim2.fromOffset(130, 52)
 HUD.Position = UDim2.new(0, 10, 1, -62)
@@ -986,9 +933,6 @@ HUDText.Font = Enum.Font.GothamBold
 HUDText.TextSize = 9
 HUDText.TextWrapped = true
 
---==================================================
--- VÒNG LẶP CHÍNH & KHỞI CHẠY
---==================================================
 pcall(function()
     LP.Idled:Connect(function()
         if S.AntiAFK then
@@ -1026,7 +970,6 @@ RunService.Heartbeat:Connect(function()
         local root = hrp()
         local h = hum()
 
-        -- Lưu vị trí an toàn & Anti-Void
         if root then
             if h and h.FloorMaterial ~= Enum.Material.Air and root.Position.Y > 5 then
                 lastSafeCFrame = root.CFrame
@@ -1038,20 +981,18 @@ RunService.Heartbeat:Connect(function()
             end
         end
 
-        -- Auto Play
         if S.AutoPlay and now - lastAuto >= 0.35 then
             lastAuto = now
             runAutoPlay()
         end
 
-        -- Cảnh báo quái
         if S.Alert and found.Monster and root then
             local mPos = getPos(found.Monster)
             if mPos then
                 local d = (mPos - root.Position).Magnitude
                 if d <= S.AlertDist then
                     AlertLabel.Visible = true
-                    AlertLabel.Text = string.format("[!] PETAPETA GẦN: %dm", math.floor(d))
+                    AlertLabel.Text = string.format("[!] QUÁI VẬT GẦN: %dm", math.floor(d))
                 else
                     AlertLabel.Visible = false
                 end
@@ -1080,12 +1021,11 @@ RunService.Heartbeat:Connect(function()
     end
 end)
 
--- Khởi tạo hiển thị
 renderTab("ESP")
 Window.Visible = true
 uiOpen = true
-ToggleBar.Text = "☰ PETAPETA HUB"
-log("PETAPETA Auto v1.1 đã sẵn sàng")
+ToggleBar.Text = "☰ DONT SLIP HUB"
+log("DONT SLIP Auto v1.0 đã sẵn sàng")
 task.delay(0.5, function() scanWorld(true) end)
 
-print("[PETAPETA Auto v1.1] Đã tải thành công! Menu đã hiện góc trái.")
+print("[DONT SLIP Auto v1.0] Đã tải thành công!")
