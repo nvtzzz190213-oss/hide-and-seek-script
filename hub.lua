@@ -1,5 +1,5 @@
--- [[ OBBY FREE REWARDS v3.0 - AUTO DETECT REMOTE & TELEPORT ]]
--- Tự động dò tìm RemoteEvent và thử gửi sự kiện hoàn thành
+-- [[ OBBY FREE REWARDS v4.0 - AUTO DETECT CHECKPOINT & FIRE REMOTE ]]
+-- Tự động dò checkpoint toàn Workspace + Gửi remote ServerEvent_GameManager
 -- Delta Executor (Mobile + PC) | Tiếng Việt
 
 local Players = game:GetService("Players")
@@ -28,12 +28,10 @@ local Theme = {
 local State = {
     AutoTeleport = false,
     TeleportDelay = 0.8,
-    CurrentCheckpoint = 1,
-    MaxCheckpoint = 70,
     AutoComplete = false,
     AntiAFK = true,
     Logs = {},
-    FoundRemotes = {}
+    CheckpointCache = {}
 }
 
 local function getHRP()
@@ -46,91 +44,110 @@ local function addLog(msg)
     if #State.Logs > 15 then table.remove(State.Logs) end
 end
 
--- ===== 1. TỰ ĐỘNG DÒ REMOTE (KHÔNG PHỤ THUỘC TÊN) =====
-local function scanForRemotes()
-    State.FoundRemotes = {}
-    for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
-        if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
-            -- Ưu tiên các remote có tên liên quan đến hoàn thành, obby, nhận thưởng
+-- ===== 1. TỰ ĐỘNG DÒ CHECKPOINT TOÀN WORKSPACE =====
+local function scanCheckpoints()
+    State.CheckpointCache = {}
+    local found = 0
+
+    local function checkObject(obj)
+        if obj:IsA("Model") or obj:IsA("BasePart") then
             local name = obj.Name:lower()
-            if name:find("complete") or name:find("obby") or name:find("finish")
-            or name:find("reward") or name:find("claim") or name:find("win")
-            or name:find("event") or name:find("game") then
-                table.insert(State.FoundRemotes, obj)
-            end
-        end
-    end
-    -- Nếu không tìm thấy remote nào khớp, thử lấy tất cả RemoteEvent
-    if #State.FoundRemotes == 0 then
-        for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
-            if obj:IsA("RemoteEvent") then
-                table.insert(State.FoundRemotes, obj)
-            end
-        end
-    end
-    addLog("[*] Tìm thấy " .. #State.FoundRemotes .. " remote tiềm năng")
-end
-
--- ===== 2. GỬI SỰ KIỆN HOÀN THÀNH QUA NHIỀU KIỂU =====
-local function fireCompletionEvents()
-    if #State.FoundRemotes == 0 then
-        scanForRemotes()
-    end
-
-    -- Các bộ tham số mẫu từ cộng đồng (đã bao gồm cả dạng của ServerEvent_GameManager)
-    local argSets = {
-        {17, "complete the obby", 22, 100, true}, -- Dạng cũ
-        {27, "1"}, {27, "2"}, {27, "3"}, {27, "4"}, {27, "5"}, {27, "6"},
-        {27, "7"}, {27, "8"}, {27, "9"}, {27, "10"}, {27, "11"}, {27, "12"}, -- Dạng ServerEvent_GameManager
-        {1, "complete"}, {}, {true}, {1}
-    }
-
-    for _, remote in ipairs(State.FoundRemotes) do
-        for _, args in ipairs(argSets) do
-            pcall(function()
-                if remote:IsA("RemoteEvent") then
-                    remote:FireServer(table.unpack(args))
-                else
-                    remote:InvokeServer(table.unpack(args))
+            -- Tìm các đối tượng có tên chứa số hoặc từ khóa checkpoint
+            if name:match("%d+") or name:find("checkpoint") or name:find("stage") or name:find("level") then
+                -- Ưu tiên các đối tượng có số thứ tự
+                local num = tonumber(name:match("%d+"))
+                if num then
+                    -- Lấy BasePart bên trong
+                    local part = nil
+                    if obj:IsA("BasePart") then
+                        part = obj
+                    elseif obj:IsA("Model") then
+                        part = obj:FindFirstChildWhichIsA("BasePart")
+                        if not part then
+                            for _, d in ipairs(obj:GetDescendants()) do
+                                if d:IsA("BasePart") then part = d; break end
+                            end
+                        end
+                    end
+                    if part then
+                        if not State.CheckpointCache[num] then
+                            State.CheckpointCache[num] = part
+                            found += 1
+                        end
+                    end
                 end
-            end)
-        end
-    end
-    addLog("[✓] Đã thử gửi qua " .. #State.FoundRemotes .. " remote")
-end
-
--- ===== 3. TELEPORT CHECKPOINT =====
-local function teleportToCheckpoint(index)
-    local checkpoints = Workspace:FindFirstChild("Checkpoints")
-    if not checkpoints then
-        addLog("[!] Không tìm thấy workspace.Checkpoints")
-        return false
-    end
-    local model = checkpoints:FindFirstChild(tostring(index))
-    if not model then
-        for _, obj in ipairs(checkpoints:GetChildren()) do
-            if obj.Name:find(tostring(index)) then
-                model = obj
-                break
             end
         end
     end
-    if not model then
+
+    -- Quét toàn bộ Workspace
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        checkObject(obj)
+    end
+
+    -- Sắp xếp theo số thứ tự
+    local sorted = {}
+    for num, part in pairs(State.CheckpointCache) do
+        table.insert(sorted, {num = num, part = part})
+    end
+    table.sort(sorted, function(a, b) return a.num < b.num end)
+    State.CheckpointCache = sorted
+
+    addLog("[*] Tìm thấy " .. found .. " checkpoint trong Workspace")
+    return found
+end
+
+-- ===== 2. TELEPORT CHECKPOINT =====
+local function teleportToCheckpoint(index)
+    if #State.CheckpointCache == 0 then
+        scanCheckpoints()
+    end
+    local target = nil
+    for _, item in ipairs(State.CheckpointCache) do
+        if item.num == index then
+            target = item.part
+            break
+        end
+    end
+    if not target then
+        -- Nếu không tìm thấy đúng số, thử lấy checkpoint gần nhất
+        if #State.CheckpointCache > 0 then
+            target = State.CheckpointCache[1].part
+        end
+    end
+    if not target then
         addLog("[!] Không tìm thấy checkpoint " .. index)
         return false
     end
-    local part = model:FindFirstChildWhichIsA("BasePart")
-    if not part then
-        for _, d in ipairs(model:GetDescendants()) do
-            if d:IsA("BasePart") then part = d; break end
-        end
-    end
-    if not part then return false end
 
     local hrp = getHRP()
     if not hrp then return false end
-    hrp.CFrame = part.CFrame + Vector3.new(0, 5, 0)
+    hrp.CFrame = target.CFrame + Vector3.new(0, 5, 0)
     addLog("[✓] Tele checkpoint " .. index)
+    return true
+end
+
+-- ===== 3. GỬI REMOTE HOÀN THÀNH OBBY =====
+local function fireCompletionRemote()
+    local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+    if not remotes then
+        addLog("[!] Không tìm thấy Remotes")
+        return false
+    end
+    local remote = remotes:FindFirstChild("ServerEvent_GameManager")
+    if not remote then
+        addLog("[!] Không tìm thấy ServerEvent_GameManager")
+        return false
+    end
+
+    -- Gửi theo cơ chế đã được xác định từ cộng đồng
+    for i = 1, 12 do
+        local args = { [1] = 27, [2] = tostring(i) }
+        pcall(function()
+            remote:FireServer(table.unpack(args))
+        end)
+    end
+    addLog("[✓] Đã gửi remote hoàn thành (12 lần)")
     return true
 end
 
@@ -138,18 +155,20 @@ end
 task.spawn(function()
     while task.wait(0.2) do
         if State.AutoTeleport then
-            local nextIndex = State.CurrentCheckpoint
-            if nextIndex > State.MaxCheckpoint then
+            -- Tự động teleport qua các checkpoint đã tìm thấy
+            for i, item in ipairs(State.CheckpointCache) do
+                if not State.AutoTeleport then break end
+                local hrp = getHRP()
+                if hrp then
+                    hrp.CFrame = item.part.CFrame + Vector3.new(0, 5, 0)
+                end
+                task.wait(State.TeleportDelay)
+            end
+            if State.AutoTeleport then
                 State.AutoTeleport = false
                 State.AutoComplete = true
                 addLog("[✓] Đã duyệt hết checkpoint!")
-                break
             end
-            local ok = teleportToCheckpoint(nextIndex)
-            if ok then
-                State.CurrentCheckpoint = nextIndex + 1
-            end
-            task.wait(State.TeleportDelay)
         end
     end
 end)
@@ -157,7 +176,7 @@ end)
 task.spawn(function()
     while task.wait(2) do
         if State.AutoComplete then
-            fireCompletionEvents()
+            fireCompletionRemote()
             task.wait(1)
         end
     end
@@ -248,7 +267,7 @@ makeDraggable(MainFrame, Header)
 
 local HTitle = Instance.new("TextLabel", Header)
 HTitle.BackgroundTransparency = 1; HTitle.Position = UDim2.new(0, 10, 0, 0)
-HTitle.Size = UDim2.new(1, -42, 1, 0); HTitle.Text = "OBBY FREE REWARDS v3"
+HTitle.Size = UDim2.new(1, -42, 1, 0); HTitle.Text = "OBBY FREE REWARDS v4"
 HTitle.TextColor3 = Theme.Text; HTitle.Font = Enum.Font.GothamBold; HTitle.TextSize = 11
 HTitle.TextXAlignment = Enum.TextXAlignment.Left
 
@@ -315,26 +334,29 @@ addSection("Tự động hoàn thành")
 addToggle("Tự động Teleport Checkpoint", false, function(v)
     State.AutoTeleport = v
     if v then
-        State.CurrentCheckpoint = 1
+        scanCheckpoints()
         addLog("[*] Bắt đầu teleport checkpoint...")
     end
 end)
 
 addButton("⚡ Teleport đến Checkpoint hiện tại", function()
-    teleportToCheckpoint(State.CurrentCheckpoint)
+    if #State.CheckpointCache == 0 then scanCheckpoints() end
+    if #State.CheckpointCache > 0 then
+        teleportToCheckpoint(State.CheckpointCache[1].num)
+    else
+        addLog("[!] Không tìm thấy checkpoint nào")
+    end
 end, Theme.Accent)
 
 addToggle("Tự động gửi sự kiện hoàn thành", false, function(v)
     State.AutoComplete = v
     if v then
-        scanForRemotes()
-        addLog("[*] Bắt đầu dò và gửi sự kiện hoàn thành...")
+        addLog("[*] Bắt đầu gửi sự kiện hoàn thành...")
     end
 end)
 
 addButton("🏁 Gửi sự kiện hoàn thành ngay", function()
-    scanForRemotes()
-    fireCompletionEvents()
+    fireCompletionRemote()
 end, Theme.Success)
 
 addSection("Cài đặt")
@@ -389,6 +411,6 @@ end)
 CloseX.MouseButton1Click:Connect(function() setOpen(false) end)
 
 setOpen(true)
-addLog("[✓] Đã tải Obby Auto v3.0 (Tự dò Remote)")
+addLog("[✓] Đã tải Obby Auto v4.0 (Tự dò Checkpoint & Remote chuẩn)")
 refreshLog()
-print("[Obby Free Rewards v3.0] Đã tải! Tự động dò Remote và Teleport Checkpoint.")
+print("[Obby Free Rewards v4.0] Đã tải! Tự động dò Checkpoint và gửi Remote chuẩn.")
