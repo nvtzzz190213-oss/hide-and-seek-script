@@ -1,6 +1,7 @@
 --[[
-    HIDE AND SEEK EXTREME v11.3 ULTRA LIGHT
-    Fix crash/lag | Noclip cache | Async Coin Scan | Light UI Mobile + PC
+    HIDE AND SEEK EXTREME v11.4 ULTRA LIGHT
+    Fix nút đóng/mở bị che & không kéo/bấm được trên Mobile
+    Noclip cache | Async Coin Scan | Light UI
 ]]
 
 local Players = game:GetService("Players")
@@ -51,7 +52,7 @@ local coinsCache = {}
 local coinsScanning = false
 local lastCoinScan = 0
 
-local charParts = {}          -- cache BasePart của nhân vật
+local charParts = {}
 local originalCollision = {}
 local originalTransparency = {}
 local savedCFrame = nil
@@ -79,7 +80,6 @@ local function tween(obj, props)
     TweenService:Create(obj, TweenInfo.new(0.15, Enum.EasingStyle.Quad), props):Play()
 end
 
--- Cache lại BasePart của nhân vật (tránh GetDescendants mỗi frame)
 local function refreshCharCache()
     table.clear(charParts)
     table.clear(originalCollision)
@@ -115,7 +115,7 @@ local function isSeeker(p)
 end
 
 --==================================================
--- COIN SCANNER BẤT ĐỒNG BỘ (KHÔNG TREO)
+-- COIN SCANNER BẤT ĐỒNG BỘ
 --==================================================
 local function isCoinPart(obj)
     if not obj:IsA("BasePart") then return false end
@@ -145,12 +145,8 @@ local function scanCoinsAsync(force)
         local ok, err = pcall(function()
             for _, obj in ipairs(Workspace:GetDescendants()) do
                 count += 1
-                if count % 400 == 0 then
-                    task.wait() -- nhường CPU tránh crash
-                end
-                if isCoinPart(obj) then
-                    table.insert(list, obj)
-                end
+                if count % 400 == 0 then task.wait() end
+                if isCoinPart(obj) then table.insert(list, obj) end
             end
         end)
         if ok then
@@ -206,7 +202,7 @@ local function teleportAllCoins(maxCount)
 end
 
 --==================================================
--- ESP (NGƯỜI CHƠI + XU)
+-- ESP
 --==================================================
 local function removeESP(p)
     local e = espCache[p]
@@ -234,9 +230,7 @@ local function updateCoinESP()
         if next(coinESPCache) then clearCoinESP() end
         return
     end
-    if #coinsCache == 0 and not coinsScanning then
-        scanCoinsAsync(false)
-    end
+    if #coinsCache == 0 and not coinsScanning then scanCoinsAsync(false) end
 
     local myRoot = hrp()
     local myPos = myRoot and myRoot.Position
@@ -357,22 +351,16 @@ end
 Players.PlayerRemoving:Connect(removeESP)
 
 --==================================================
--- CHARACTER / NOCLIP / INVISIBLE (TỐI ƯU)
+-- CHARACTER / NOCLIP / INVISIBLE
 --==================================================
 local function applyCharMods()
     local c = char()
     if not c then return end
 
-    if next(charParts) == nil then
-        refreshCharCache()
-    end
-
-    local targetCollide = (not S.Noclip)
-    local targetTrans = S.Invisible and 1 or nil
+    if next(charParts) == nil then refreshCharCache() end
 
     for part in pairs(charParts) do
         if part and part.Parent then
-            -- Noclip: chỉ set khi khác giá trị hiện tại
             if S.Noclip then
                 if part.CanCollide then part.CanCollide = false end
             else
@@ -382,7 +370,6 @@ local function applyCharMods()
                 end
             end
 
-            -- Invisible
             if S.Invisible then
                 if part.LocalTransparencyModifier ~= 1 then
                     part.LocalTransparencyModifier = 1
@@ -450,7 +437,7 @@ local function restoreCharacter()
 end
 
 --==================================================
--- FLY SYSTEM
+-- FLY
 --==================================================
 local function stopFly()
     S.Fly = false
@@ -537,7 +524,7 @@ local function setFullbright(v)
 end
 
 --==================================================
--- TELEPORT UTILITIES
+-- TELEPORT
 --==================================================
 local function nearestPlayer()
     local root = hrp()
@@ -604,7 +591,7 @@ local function returnPosition()
 end
 
 --==================================================
--- ANTI-BAN NHẸ (TỐI ƯU)
+-- ANTI-BAN NHẸ
 --==================================================
 local function setupAntiBan()
     if hookmetamethod and getnamecallmethod then
@@ -621,9 +608,7 @@ local function setupAntiBan()
                 if (method == "FireServer" or method == "InvokeServer") then
                     if not (checkcaller and checkcaller()) and S.AntiRemoteBan then
                         local rname = nil
-                        if typeof(self) == "Instance" then
-                            rname = self.Name
-                        end
+                        if typeof(self) == "Instance" then rname = self.Name end
                         if rname then
                             local low = rname:lower()
                             if low:find("ban") or low:find("kick") or low:find("anticheat")
@@ -668,6 +653,7 @@ local GUI = Instance.new("ScreenGui")
 GUI.Name = "HideSeekLightGui"
 GUI.ResetOnSpawn = false
 GUI.IgnoreGuiInset = true
+GUI.DisplayOrder = 9999
 GUI.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 GUI.Parent = PG
 
@@ -701,15 +687,17 @@ local function stroke(obj, color, thickness)
 end
 
 --==================================================
--- DRAG SYSTEM (MOBILE)
+-- DRAG & CLICK SYSTEM CHO MOBILE (TÁCH RIÊNG)
 --==================================================
+-- Kéo thả cho Window/TopBar/FlyPanel
 local dragState = nil
 
-local function makeDraggable(frame, handle, onClick)
+local function makeDraggable(frame, handle)
     handle.Active = true
     handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
+            -- Không kéo nếu bấm vào nút con
             if input.Target and input.Target ~= handle then
                 if input.Target:IsA("TextButton")
                 or input.Target:IsA("ImageButton")
@@ -720,9 +708,7 @@ local function makeDraggable(frame, handle, onClick)
             dragState = {
                 frame = frame,
                 startPos = frame.Position,
-                startInput = input.Position,
-                moved = false,
-                onClick = onClick
+                startInput = input.Position
             }
         end
     end)
@@ -733,9 +719,6 @@ UserInputService.InputChanged:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseMovement
     or input.UserInputType == Enum.UserInputType.Touch then
         local delta = input.Position - dragState.startInput
-        if delta.Magnitude > 5 then
-            dragState.moved = true
-        end
         dragState.frame.Position = UDim2.new(
             dragState.startPos.X.Scale, dragState.startPos.X.Offset + delta.X,
             dragState.startPos.Y.Scale, dragState.startPos.Y.Offset + delta.Y
@@ -744,33 +727,81 @@ UserInputService.InputChanged:Connect(function(input)
 end)
 
 UserInputService.InputEnded:Connect(function(input)
-    if not dragState then return end
-    if input.UserInputType == Enum.UserInputType.MouseButton1
-    or input.UserInputType == Enum.UserInputType.Touch then
-        local state = dragState
+    if dragState and (input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch) then
         dragState = nil
-        if not state.moved and state.onClick then
-            pcall(state.onClick)
-        end
     end
 end)
 
 --==================================================
--- TOGGLE BAR
+-- NÚT ĐÓNG/MỞ HÌNH CHỮ NHẬT NGANG (ĐẶT THẤP HƠN TOPBAR)
 --==================================================
 local ToggleBar = Instance.new("TextButton")
-ToggleBar.Size = UDim2.fromOffset(114, 30)
-ToggleBar.Position = UDim2.new(0, 10, 0, 10)
+ToggleBar.Name = "ToggleMenuBar"
+ToggleBar.Size = UDim2.fromOffset(124, 34)
+-- Đặt ở Y = 62 để tránh bị thanh Roblox/Delta ở góc trên trái che mất
+ToggleBar.Position = UDim2.new(0, 10, 0, 62)
 ToggleBar.BackgroundColor3 = C.White
 ToggleBar.Text = "☰ HIDE & SEEK"
 ToggleBar.TextColor3 = C.TextDark
 ToggleBar.Font = Enum.Font.GothamBold
 ToggleBar.TextSize = 11
 ToggleBar.AutoButtonColor = false
+ToggleBar.Active = true
+ToggleBar.ZIndex = 80
 ToggleBar.Parent = GUI
 corner(ToggleBar, 7)
-stroke(ToggleBar, C.Teal, 1.4)
-ToggleBar.ZIndex = 60
+stroke(ToggleBar, C.Teal, 1.5)
+
+-- Kéo ToggleBar
+local tbDrag = nil
+local tbMoved = false
+
+ToggleBar.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        tbMoved = false
+        tbDrag = {
+            startPos = ToggleBar.Position,
+            startInput = input.Position
+        }
+    end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+    if not tbDrag then return end
+    if input.UserInputType == Enum.UserInputType.MouseMovement
+    or input.UserInputType == Enum.UserInputType.Touch then
+        local delta = input.Position - tbDrag.startInput
+        if delta.Magnitude > 6 then
+            tbMoved = true
+        end
+        if tbMoved then
+            ToggleBar.Position = UDim2.new(
+                tbDrag.startPos.X.Scale, tbDrag.startPos.X.Offset + delta.X,
+                tbDrag.startPos.Y.Scale, tbDrag.startPos.Y.Offset + delta.Y
+            )
+        end
+    end
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if tbDrag and (input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch) then
+        tbDrag = nil
+    end
+end)
+
+-- Bấm để mở/đóng: dùng MouseButton1Click tách biệt
+ToggleBar.MouseButton1Click:Connect(function()
+    if tbMoved then
+        tbMoved = false
+        return
+    end
+    uiOpen = not uiOpen
+    Window.Visible = uiOpen
+    ToggleBar.Text = uiOpen and "☰ HIDE & SEEK" or "☰ MỞ MENU"
+end)
 
 --==================================================
 -- MAIN WINDOW
@@ -783,6 +814,7 @@ Window.BackgroundColor3 = C.Bg
 Window.BorderSizePixel = 0
 Window.ClipsDescendants = true
 Window.Active = true
+Window.ZIndex = 10
 Window.Parent = GUI
 corner(Window, 10)
 stroke(Window, C.Border, 1.5)
@@ -792,6 +824,7 @@ Top.Size = UDim2.new(1, 0, 0, 30)
 Top.BackgroundColor3 = C.White
 Top.BorderSizePixel = 0
 Top.Active = true
+Top.ZIndex = 11
 Top.Parent = Window
 corner(Top, 10)
 makeDraggable(Window, Top)
@@ -800,7 +833,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -65, 1, 0)
 Title.Position = UDim2.fromOffset(30, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "HIDE & SEEK EXTREME • v11.3 LIGHT"
+Title.Text = "HIDE & SEEK EXTREME • v11.4"
 Title.TextColor3 = C.TextDark
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 11
@@ -823,6 +856,13 @@ Power.Text = "⏻"
 Power.TextColor3 = C.Red
 Power.TextSize = 16
 Power.Parent = Top
+Power.ZIndex = 13
+
+Power.MouseButton1Click:Connect(function()
+    uiOpen = false
+    Window.Visible = false
+    ToggleBar.Text = "☰ MỞ MENU"
+end)
 
 local Sidebar = Instance.new("ScrollingFrame")
 Sidebar.Position = UDim2.fromOffset(0, 30)
@@ -832,6 +872,7 @@ Sidebar.BorderSizePixel = 0
 Sidebar.ScrollBarThickness = 2
 Sidebar.AutomaticCanvasSize = Enum.AutomaticSize.Y
 Sidebar.CanvasSize = UDim2.new()
+Sidebar.ZIndex = 11
 Sidebar.Parent = Window
 
 local SideLayout = Instance.new("UIListLayout")
@@ -850,6 +891,7 @@ Right.Position = UDim2.fromOffset(86, 30)
 Right.Size = UDim2.new(1, -86, 1, -60)
 Right.BackgroundColor3 = C.White
 Right.BorderSizePixel = 0
+Right.ZIndex = 11
 Right.Parent = Window
 
 local Body = Instance.new("ScrollingFrame")
@@ -861,6 +903,7 @@ Body.ScrollBarThickness = 3
 Body.ScrollBarImageColor3 = C.Teal
 Body.AutomaticCanvasSize = Enum.AutomaticSize.Y
 Body.CanvasSize = UDim2.new()
+Body.ZIndex = 12
 Body.Parent = Right
 
 local BodyPad = Instance.new("UIPadding")
@@ -880,6 +923,7 @@ Bottom.Position = UDim2.new(0, 86, 1, -28)
 Bottom.Size = UDim2.new(1, -86, 0, 28)
 Bottom.BackgroundColor3 = C.Bg
 Bottom.BorderSizePixel = 0
+Bottom.ZIndex = 11
 Bottom.Parent = Window
 
 local BottomLayout = Instance.new("UIListLayout")
@@ -927,6 +971,7 @@ local function toggle(parent, label, key, callback)
     b.BackgroundColor3 = S[key] and C.Teal or C.White
     b.Text = ""
     b.AutoButtonColor = false
+    b.ZIndex = 13
     b.Parent = parent
     corner(b, 5)
     stroke(b, C.Border, 1)
@@ -984,6 +1029,7 @@ local function action(parent, label, callback, color)
     b.Font = Enum.Font.GothamBold
     b.TextSize = 9
     b.AutoButtonColor = true
+    b.ZIndex = 13
     b.Parent = parent
     corner(b, 5)
     stroke(b, C.Border, 1)
@@ -1028,6 +1074,7 @@ local function speedChoices(title, values, key)
         b.TextColor3 = C.TextDark
         b.Font = Enum.Font.GothamBold
         b.TextSize = 9
+        b.ZIndex = 13
         b.Parent = f
         corner(b, 4)
         stroke(b, C.Border, 1)
@@ -1162,8 +1209,12 @@ local function renderTab(tab)
         groupTitle("CHỨC NĂNG")
         local g2 = grid()
         toggle(g2, "Infinite Jump", "InfiniteJump")
-        toggle(g2, "Noclip (Xuyên tường)", "Noclip")
-        toggle(g2, "Invisible cục bộ", "Invisible")
+        toggle(g2, "Noclip (Xuyên tường)", "Noclip", function(v)
+            applyCharMods() -- áp dụng ngay lập tức
+        end)
+        toggle(g2, "Invisible cục bộ", "Invisible", function(v)
+            applyCharMods()
+        end)
 
         groupTitle("KHÔI PHỤC")
         local g3 = grid()
@@ -1317,6 +1368,7 @@ for i, name in ipairs(tabs) do
     b.TextSize = 9
     b.Font = Enum.Font.GothamBold
     b.LayoutOrder = i
+    b.ZIndex = 13
     b.Parent = Sidebar
     corner(b, 4)
     sideButtons[name] = b
@@ -1334,6 +1386,7 @@ local function quickButton(text, callback)
     b.TextColor3 = C.TextDark
     b.TextSize = 8
     b.Font = Enum.Font.GothamBold
+    b.ZIndex = 13
     b.Parent = Bottom
     corner(b, 10)
     stroke(b, C.Border, 1)
@@ -1371,6 +1424,7 @@ local HUD = Instance.new("Frame")
 HUD.Size = UDim2.fromOffset(120, 52)
 HUD.Position = UDim2.new(0, 10, 1, -64)
 HUD.BackgroundColor3 = C.White
+HUD.ZIndex = 30
 HUD.Parent = GUI
 corner(HUD, 6)
 stroke(HUD, C.Teal, 1)
@@ -1450,7 +1504,7 @@ LP.CharacterAdded:Connect(function()
 end)
 
 --==================================================
--- MAIN UPDATE LOOP (0.22s - SIÊU NHẸ)
+-- MAIN UPDATE LOOP
 --==================================================
 local lastLogic = 0
 local lastHud = 0
@@ -1460,7 +1514,6 @@ local lastSafeCheck = 0
 RunService.Heartbeat:Connect(function()
     local now = os.clock()
 
-    -- Logic chính 0.22s/lần
     if now - lastLogic >= 0.22 then
         lastLogic = now
         applyCharMods()
@@ -1488,7 +1541,6 @@ RunService.Heartbeat:Connect(function()
         end
     end
 
-    -- HUD cập nhật 1 giây/lần
     if now - lastHud >= 1 then
         lastHud = now
         local lines = {}
@@ -1504,7 +1556,6 @@ RunService.Heartbeat:Connect(function()
         end
     end
 
-    -- AutoCoin 0.8s/lần
     if S.AutoCoin and now - lastCoinAuto >= 0.8 then
         lastCoinAuto = now
         task.spawn(function()
@@ -1526,23 +1577,6 @@ RunService.Heartbeat:Connect(function()
 end)
 
 --==================================================
--- OPEN / CLOSE WINDOW
---==================================================
-local function setOpen(v)
-    uiOpen = v
-    Window.Visible = v
-    ToggleBar.Text = v and "☰ HIDE & SEEK" or "☰ MỞ MENU"
-end
-
-Power.MouseButton1Click:Connect(function()
-    setOpen(false)
-end)
-
-makeDraggable(ToggleBar, ToggleBar, function()
-    setOpen(not uiOpen)
-end)
-
---==================================================
 -- CLEANUP
 --==================================================
 GUI.Destroying:Connect(function()
@@ -1553,12 +1587,15 @@ GUI.Destroying:Connect(function()
 end)
 
 --==================================================
--- INITIALIZE (KHÔNG QUÉT XU LÚC KHỞI ĐỘNG)
+-- INITIALIZE
 --==================================================
 setupAntiBan()
 refreshCharCache()
 renderTab("ESP")
-setOpen(true)
-log("v11.3 ULTRA LIGHT sẵn sàng")
 
-print("[HSE] v11.3 ULTRA LIGHT loaded - không treo khi mở menu")
+Window.Visible = true
+uiOpen = true
+ToggleBar.Text = "☰ HIDE & SEEK"
+log("v11.4 ULTRA LIGHT sẵn sàng")
+
+print("[HSE] v11.4 ULTRA LIGHT loaded - nút đóng/mở đã đặt tránh thanh Roblox & kéo/bấm mượt.")
