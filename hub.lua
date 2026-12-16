@@ -1,7 +1,6 @@
 --[[
-    HIDE AND SEEK EXTREME v11.2 FULL
-    Light UI | Mobile + PC
-    Fix kéo thả Mobile | Fix Noclip | ESP | ESP Xu | Fly | Tele Xu | Anti-Ban
+    HIDE AND SEEK EXTREME v11.3 ULTRA LIGHT
+    Fix crash/lag | Noclip cache | Async Coin Scan | Light UI Mobile + PC
 ]]
 
 local Players = game:GetService("Players")
@@ -33,48 +32,26 @@ local C = {
 }
 
 local S = {
-    ESP = false,
-    ESPDistance = true,
-    ESPSeeker = false,
-    ESPCoin = false,
-
-    WalkEnabled = false,
-    WalkSpeed = 28,
-
-    JumpEnabled = false,
-    JumpPower = 80,
-
-    InfiniteJump = false,
-    Noclip = false,
-    Invisible = false,
-
-    Fly = false,
-    FlySpeed = 60,
-    FlyUp = false,
-    FlyDown = false,
-
+    ESP = false, ESPDistance = true, ESPSeeker = false, ESPCoin = false,
+    WalkEnabled = false, WalkSpeed = 28,
+    JumpEnabled = false, JumpPower = 80,
+    InfiniteJump = false, Noclip = false, Invisible = false,
+    Fly = false, FlySpeed = 60, FlyUp = false, FlyDown = false,
     AutoCoin = false,
-
-    AntiAFK = false,
-    AntiVoid = false,
-    AntiKick = true,
-    AntiRemoteBan = true,
-    AntiDisconnect = true,
-    AntiDetection = true,
-
+    AntiAFK = false, AntiVoid = false,
+    AntiKick = true, AntiRemoteBan = true, AntiDisconnect = true, AntiDetection = true,
     Fullbright = false,
-    FPS = true,
-    Ping = true,
-
-    BlockedCount = 0,
-    Logs = {}
+    FPS = true, Ping = true,
+    BlockedCount = 0, Logs = {}
 }
 
 local espCache = {}
 local coinESPCache = {}
 local coinsCache = {}
+local coinsScanning = false
 local lastCoinScan = 0
 
+local charParts = {}          -- cache BasePart của nhân vật
 local originalCollision = {}
 local originalTransparency = {}
 local savedCFrame = nil
@@ -87,6 +64,7 @@ local currentTab = "ESP"
 local sideButtons = {}
 local toggleCallbacks = {}
 local fullbrightOriginal
+local pingStat = nil
 
 local function char() return LP.Character end
 local function hum() local c = char(); return c and c:FindFirstChildOfClass("Humanoid") end
@@ -99,6 +77,22 @@ end
 
 local function tween(obj, props)
     TweenService:Create(obj, TweenInfo.new(0.15, Enum.EasingStyle.Quad), props):Play()
+end
+
+-- Cache lại BasePart của nhân vật (tránh GetDescendants mỗi frame)
+local function refreshCharCache()
+    table.clear(charParts)
+    table.clear(originalCollision)
+    table.clear(originalTransparency)
+    local c = char()
+    if not c then return end
+    for _, p in ipairs(c:GetDescendants()) do
+        if p:IsA("BasePart") then
+            charParts[p] = true
+            originalCollision[p] = p.CanCollide
+            originalTransparency[p] = p.LocalTransparencyModifier
+        end
+    end
 end
 
 --==================================================
@@ -121,7 +115,7 @@ local function isSeeker(p)
 end
 
 --==================================================
--- COIN / CREDIT SCANNER
+-- COIN SCANNER BẤT ĐỒNG BỘ (KHÔNG TREO)
 --==================================================
 local function isCoinPart(obj)
     if not obj:IsA("BasePart") then return false end
@@ -138,15 +132,35 @@ local function isCoinPart(obj)
     return false
 end
 
-local function scanCoins(force)
+local function scanCoinsAsync(force)
+    if coinsScanning then return end
     local now = os.clock()
-    if not force and now - lastCoinScan < 2.5 then return end
+    if not force and now - lastCoinScan < 4 then return end
     lastCoinScan = now
-    local list = {}
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if isCoinPart(obj) then table.insert(list, obj) end
-    end
-    coinsCache = list
+    coinsScanning = true
+
+    task.spawn(function()
+        local list = {}
+        local count = 0
+        local ok, err = pcall(function()
+            for _, obj in ipairs(Workspace:GetDescendants()) do
+                count += 1
+                if count % 400 == 0 then
+                    task.wait() -- nhường CPU tránh crash
+                end
+                if isCoinPart(obj) then
+                    table.insert(list, obj)
+                end
+            end
+        end)
+        if ok then
+            coinsCache = list
+            log("Đã tìm thấy " .. #coinsCache .. " xu")
+        else
+            warn("[HSE] scanCoins:", err)
+        end
+        coinsScanning = false
+    end)
 end
 
 local function collectCoin(coin)
@@ -173,7 +187,10 @@ local function collectCoin(coin)
 end
 
 local function teleportAllCoins(maxCount)
-    scanCoins(true)
+    if #coinsCache == 0 then
+        scanCoinsAsync(true)
+        task.wait(0.15)
+    end
     local root = hrp()
     if not root then return 0 end
     local count = 0
@@ -217,7 +234,10 @@ local function updateCoinESP()
         if next(coinESPCache) then clearCoinESP() end
         return
     end
-    scanCoins(false)
+    if #coinsCache == 0 and not coinsScanning then
+        scanCoinsAsync(false)
+    end
+
     local myRoot = hrp()
     local myPos = myRoot and myRoot.Position
 
@@ -288,7 +308,6 @@ local function updateESP()
                         if not e or e.Character ~= c then
                             removeESP(p)
                             local hl = Instance.new("Highlight")
-                            hl.Name = "HSE_Highlight"
                             hl.Adornee = c
                             hl.FillColor = color
                             hl.OutlineColor = Color3.new(1,1,1)
@@ -297,7 +316,6 @@ local function updateESP()
                             hl.Parent = c
 
                             local bb = Instance.new("BillboardGui")
-                            bb.Name = "HSE_Name"
                             bb.Adornee = root
                             bb.Size = UDim2.fromOffset(150,25)
                             bb.StudsOffset = Vector3.new(0,3.2,0)
@@ -339,32 +357,41 @@ end
 Players.PlayerRemoving:Connect(removeESP)
 
 --==================================================
--- CHARACTER / NOCLIP / INVISIBLE (ĐÃ FIX)
+-- CHARACTER / NOCLIP / INVISIBLE (TỐI ƯU)
 --==================================================
-local function updateCharacter()
+local function applyCharMods()
     local c = char()
     if not c then return end
 
-    for _, part in ipairs(c:GetDescendants()) do
-        if part:IsA("BasePart") then
-            if originalCollision[part] == nil then
-                originalCollision[part] = part.CanCollide
-            end
-            if originalTransparency[part] == nil then
-                originalTransparency[part] = part.LocalTransparencyModifier
-            end
+    if next(charParts) == nil then
+        refreshCharCache()
+    end
 
-            -- FIX LỖI LUA TERNARY: không dùng (S.Noclip and false or ...)
+    local targetCollide = (not S.Noclip)
+    local targetTrans = S.Invisible and 1 or nil
+
+    for part in pairs(charParts) do
+        if part and part.Parent then
+            -- Noclip: chỉ set khi khác giá trị hiện tại
             if S.Noclip then
-                part.CanCollide = false
+                if part.CanCollide then part.CanCollide = false end
             else
-                part.CanCollide = originalCollision[part]
+                local orig = originalCollision[part]
+                if orig ~= nil and part.CanCollide ~= orig then
+                    part.CanCollide = orig
+                end
             end
 
+            -- Invisible
             if S.Invisible then
-                part.LocalTransparencyModifier = 1
+                if part.LocalTransparencyModifier ~= 1 then
+                    part.LocalTransparencyModifier = 1
+                end
             else
-                part.LocalTransparencyModifier = originalTransparency[part]
+                local origT = originalTransparency[part]
+                if origT ~= nil and part.LocalTransparencyModifier ~= origT then
+                    part.LocalTransparencyModifier = origT
+                end
             end
         end
     end
@@ -372,26 +399,16 @@ local function updateCharacter()
     local h = hum()
     if h then
         if S.WalkEnabled and not S.Fly then
-            h.WalkSpeed = S.WalkSpeed
+            if h.WalkSpeed ~= S.WalkSpeed then h.WalkSpeed = S.WalkSpeed end
         end
         if S.JumpEnabled and not S.Fly then
-            h.UseJumpPower = true
-            h.JumpPower = S.JumpPower
+            if h.JumpPower ~= S.JumpPower then
+                h.UseJumpPower = true
+                h.JumpPower = S.JumpPower
+            end
         end
     end
 end
-
--- Cưỡng chế Noclip mỗi khung hình vật lý để không bị kẹt tường
-RunService.Stepped:Connect(function()
-    if not S.Noclip then return end
-    local c = char()
-    if not c then return end
-    for _, part in ipairs(c:GetDescendants()) do
-        if part:IsA("BasePart") then
-            part.CanCollide = false
-        end
-    end
-end)
 
 local function restoreCharacter()
     stopFly()
@@ -405,25 +422,18 @@ local function restoreCharacter()
 
     local c = char()
     if c then
-        for _, p in ipairs(c:GetDescendants()) do
-            if p:IsA("BasePart") then
-                if originalCollision[p] ~= nil then
-                    p.CanCollide = originalCollision[p]
-                else
-                    p.CanCollide = true
-                end
-                if originalTransparency[p] ~= nil then
-                    p.LocalTransparencyModifier = originalTransparency[p]
-                else
-                    p.LocalTransparencyModifier = 0
-                end
+        for p in pairs(charParts) do
+            if p and p.Parent then
+                local orig = originalCollision[p]
+                p.CanCollide = (orig ~= nil) and orig or true
+                local origT = originalTransparency[p]
+                p.LocalTransparencyModifier = (origT ~= nil) and origT or 0
                 p.Anchored = false
             end
         end
     end
 
-    table.clear(originalCollision)
-    table.clear(originalTransparency)
+    refreshCharCache()
 
     local h = hum()
     if h then
@@ -594,7 +604,7 @@ local function returnPosition()
 end
 
 --==================================================
--- ANTI-BAN NHẸ
+-- ANTI-BAN NHẸ (TỐI ƯU)
 --==================================================
 local function setupAntiBan()
     if hookmetamethod and getnamecallmethod then
@@ -602,15 +612,19 @@ local function setupAntiBan()
             local oldNamecall
             oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
                 local method = getnamecallmethod()
+
                 if method == "Kick" and S.AntiKick then
                     S.BlockedCount += 1
                     return
                 end
+
                 if (method == "FireServer" or method == "InvokeServer") then
-                    local isOther = (not checkcaller) or (not checkcaller())
-                    if isOther and S.AntiRemoteBan then
-                        local ok, rname = pcall(function() return self.Name end)
-                        if ok and type(rname) == "string" then
+                    if not (checkcaller and checkcaller()) and S.AntiRemoteBan then
+                        local rname = nil
+                        if typeof(self) == "Instance" then
+                            rname = self.Name
+                        end
+                        if rname then
                             local low = rname:lower()
                             if low:find("ban") or low:find("kick") or low:find("anticheat")
                             or low:find("report") or low:find("detect") or low:find("exploit") then
@@ -620,6 +634,7 @@ local function setupAntiBan()
                         end
                     end
                 end
+
                 return oldNamecall(self, ...)
             end))
         end)
@@ -686,20 +701,15 @@ local function stroke(obj, color, thickness)
 end
 
 --==================================================
--- DRAG SYSTEM (FIX MOBILE - DÙNG GLOBAL INPUT)
+-- DRAG SYSTEM (MOBILE)
 --==================================================
 local dragState = nil
 
 local function makeDraggable(frame, handle, onClick)
-    if handle:IsA("GuiObject") then
-        handle.Active = true
-    end
-
+    handle.Active = true
     handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
-
-            -- Nếu chạm vào nút con khác handle thì không kéo
             if input.Target and input.Target ~= handle then
                 if input.Target:IsA("TextButton")
                 or input.Target:IsA("ImageButton")
@@ -707,7 +717,6 @@ local function makeDraggable(frame, handle, onClick)
                     return
                 end
             end
-
             dragState = {
                 frame = frame,
                 startPos = frame.Position,
@@ -778,7 +787,6 @@ Window.Parent = GUI
 corner(Window, 10)
 stroke(Window, C.Border, 1.5)
 
--- TOP BAR
 local Top = Instance.new("Frame")
 Top.Size = UDim2.new(1, 0, 0, 30)
 Top.BackgroundColor3 = C.White
@@ -792,7 +800,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -65, 1, 0)
 Title.Position = UDim2.fromOffset(30, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "HIDE & SEEK EXTREME • v11.2 FULL"
+Title.Text = "HIDE & SEEK EXTREME • v11.3 LIGHT"
 Title.TextColor3 = C.TextDark
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 11
@@ -816,7 +824,6 @@ Power.TextColor3 = C.Red
 Power.TextSize = 16
 Power.Parent = Top
 
--- SIDEBAR
 local Sidebar = Instance.new("ScrollingFrame")
 Sidebar.Position = UDim2.fromOffset(0, 30)
 Sidebar.Size = UDim2.fromOffset(86, 222)
@@ -838,7 +845,6 @@ SidePadding.PaddingLeft = UDim.new(0, 3)
 SidePadding.PaddingRight = UDim.new(0, 3)
 SidePadding.Parent = Sidebar
 
--- RIGHT AREA
 local Right = Instance.new("Frame")
 Right.Position = UDim2.fromOffset(86, 30)
 Right.Size = UDim2.new(1, -86, 1, -60)
@@ -869,7 +875,6 @@ BodyLayout.Padding = UDim.new(0, 6)
 BodyLayout.SortOrder = Enum.SortOrder.LayoutOrder
 BodyLayout.Parent = Body
 
--- BOTTOM BAR
 local Bottom = Instance.new("Frame")
 Bottom.Position = UDim2.new(0, 86, 1, -28)
 Bottom.Size = UDim2.new(1, -86, 0, 28)
@@ -1112,7 +1117,9 @@ local function renderTab(tab)
         toggle(g, "ESP Highlight", "ESP")
         toggle(g, "Khoảng cách", "ESPDistance")
         toggle(g, "Chỉ hiện Seeker", "ESPSeeker")
-        toggle(g, "ESP Xu / Credit", "ESPCoin")
+        toggle(g, "ESP Xu / Credit", "ESPCoin", function(v)
+            if v then scanCoinsAsync(true) end
+        end)
 
         groupTitle("THAO TÁC")
         local g2 = grid()
@@ -1127,9 +1134,9 @@ local function renderTab(tab)
 
         action(g2, "Quét cập nhật ESP", function()
             clearESP()
-            scanCoins(true)
+            scanCoinsAsync(true)
             updateESP()
-            log("Đã cập nhật ESP (" .. #coinsCache .. " xu)")
+            log("Đang quét lại...")
         end)
 
         local info = Instance.new("TextLabel")
@@ -1139,7 +1146,7 @@ local function renderTab(tab)
         info.TextWrapped = true
         info.Font = Enum.Font.Gotham
         info.TextSize = 9
-        info.Text = "ESP hiển thị người chơi và Xu/Credit. Nhận diện Seeker dựa vào Team hoặc tên đối tượng."
+        info.Text = "ESP hiển thị người chơi và Xu/Credit. Quét xu chạy ngầm không gây lag."
         info.Parent = Body
         corner(info, 5)
 
@@ -1209,7 +1216,7 @@ local function renderTab(tab)
         end, C.Gold)
 
         toggle(gCoin, "Tự động nhặt xu", "AutoCoin", function(v)
-            if v then scanCoins(true); log("Bật tự động nhặt xu")
+            if v then scanCoinsAsync(true); log("Bật tự động nhặt xu")
             else log("Tắt tự động nhặt xu") end
         end)
 
@@ -1384,6 +1391,10 @@ local fpsValue = 0
 local frameCount = 0
 local fpsTime = os.clock()
 
+pcall(function()
+    pingStat = Stats.Network.ServerStatsItem["Data Ping"]
+end)
+
 RunService.RenderStepped:Connect(function()
     frameCount += 1
     if os.clock() - fpsTime >= 1 then
@@ -1394,10 +1405,10 @@ RunService.RenderStepped:Connect(function()
 end)
 
 local function getPing()
-    local ok, result = pcall(function()
-        return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
-    end)
-    if ok then return math.floor(result) end
+    if pingStat then
+        local ok, result = pcall(function() return pingStat:GetValue() end)
+        if ok then return math.floor(result) end
+    end
     return 0
 end
 
@@ -1423,14 +1434,13 @@ UserInputService.JumpRequest:Connect(function()
 end)
 
 --==================================================
--- CHARACTER RESPAWN
+-- CHARACTER EVENTS
 --==================================================
 LP.CharacterAdded:Connect(function()
     stopFly()
-    table.clear(originalCollision)
-    table.clear(originalTransparency)
-    task.wait(1)
-    updateCharacter()
+    task.wait(0.6)
+    refreshCharCache()
+    applyCharMods()
     if S.Fullbright then
         Lighting.Ambient = Color3.new(1,1,1)
         Lighting.OutdoorAmbient = Color3.new(1,1,1)
@@ -1440,32 +1450,32 @@ LP.CharacterAdded:Connect(function()
 end)
 
 --==================================================
--- MAIN UPDATE LOOP
+-- MAIN UPDATE LOOP (0.22s - SIÊU NHẸ)
 --==================================================
-local lastUpdate = 0
+local lastLogic = 0
+local lastHud = 0
 local lastCoinAuto = 0
 local lastSafeCheck = 0
 
 RunService.Heartbeat:Connect(function()
     local now = os.clock()
 
-    if now - lastUpdate >= 0.15 then
-        lastUpdate = now
+    -- Logic chính 0.22s/lần
+    if now - lastLogic >= 0.22 then
+        lastLogic = now
+        applyCharMods()
         updateESP()
-        updateCharacter()
 
         local root = hrp()
         local h = hum()
 
-        -- Tự động lưu vị trí an toàn
-        if now - lastSafeCheck >= 0.6 then
+        if now - lastSafeCheck >= 0.8 then
             lastSafeCheck = now
             if root and h and h.FloorMaterial ~= Enum.Material.Air and root.Position.Y > 5 and not S.Fly then
                 lastSafeCFrame = root.CFrame
             end
         end
 
-        -- Anti-Void
         if root and S.AntiVoid and not S.Fly then
             if root.Position.Y < -60 then
                 local target = lastSafeCFrame or savedCFrame
@@ -1476,7 +1486,11 @@ RunService.Heartbeat:Connect(function()
                 end
             end
         end
+    end
 
+    -- HUD cập nhật 1 giây/lần
+    if now - lastHud >= 1 then
+        lastHud = now
         local lines = {}
         if S.FPS then table.insert(lines, "FPS: " .. fpsValue) end
         if S.Ping then table.insert(lines, "PING: " .. getPing() .. "ms") end
@@ -1490,18 +1504,21 @@ RunService.Heartbeat:Connect(function()
         end
     end
 
-    -- Tự động nhặt xu
-    if S.AutoCoin and now - lastCoinAuto >= 0.6 then
+    -- AutoCoin 0.8s/lần
+    if S.AutoCoin and now - lastCoinAuto >= 0.8 then
         lastCoinAuto = now
         task.spawn(function()
-            scanCoins(false)
+            if #coinsCache == 0 and not coinsScanning then
+                scanCoinsAsync(false)
+                return
+            end
             local count = 0
             for _, coin in ipairs(coinsCache) do
                 if coin and coin.Parent and coin.Transparency < 1 then
                     collectCoin(coin)
                     count += 1
-                    task.wait(0.06)
-                    if count >= 3 then break end
+                    task.wait(0.07)
+                    if count >= 2 then break end
                 end
             end
         end)
@@ -1536,14 +1553,12 @@ GUI.Destroying:Connect(function()
 end)
 
 --==================================================
--- INITIALIZE
+-- INITIALIZE (KHÔNG QUÉT XU LÚC KHỞI ĐỘNG)
 --==================================================
 setupAntiBan()
-scanCoins(true)
+refreshCharCache()
 renderTab("ESP")
 setOpen(true)
-log("HIDE & SEEK EXTREME v11.2 FULL READY (" .. #coinsCache .. " xu)")
+log("v11.3 ULTRA LIGHT sẵn sàng")
 
-print("====================================")
-print("[HSE] v11.2 FULL - Đã fix Noclip & Kéo thả Mobile")
-print("====================================")
+print("[HSE] v11.3 ULTRA LIGHT loaded - không treo khi mở menu")
