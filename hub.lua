@@ -1,7 +1,8 @@
 --[[
-    HIDE AND SEEK EXTREME v12.1 FULL
-    Fix nhận diện Seeker (It!) + Fix lỗi RightFoot/LeftFoot
-    Light UI | Mobile + PC | Ultra Light
+    HIDE AND SEEK EXTREME v12.2 FULL
+    Fix Seeker It! + Fix RightFoot/LeftFoot
+    + Seeker: Catch All (Bắt toàn bộ 1 lần)
+    + Hider: Sky Lock (Bay cực cao & Cố định)
 ]]
 
 local Players = game:GetService("Players")
@@ -38,27 +39,35 @@ local C = {
 }
 
 local S = {
+    -- ESP & Visual
     ESP = false, ESPDistance = true, ESPSeeker = false, ESPCoin = false,
     ESPRole = true, Tracer = false, SeekerAlert = false, AlertDist = 18,
     StealthInvisible = false,
 
+    -- Character
     WalkEnabled = false, WalkSpeed = 28,
     JumpEnabled = false, JumpPower = 80,
     InfiniteJump = false, Noclip = false, Invisible = false,
     WallHide = false, AutoBunnyHop = false, HitboxExpander = false,
     BurstActive = false,
+    SkyLock = false, SkyHeight = 15000,   -- Hider Sky Lock
+    AutoCatchAll = false,                 -- Seeker Auto Catch All
 
+    -- Fly & Camera
     Fly = false, FlySpeed = 60, FlyUp = false, FlyDown = false,
     Freecam = false, FreecamSpeed = 50,
     AutoEscape = false,
 
+    -- Teleport & Auto
     AutoCoin = false, SmartCoin = true,
     AutoTag = false, AutoRejoin = false,
 
+    -- Anti & Visual
     AntiAFK = false, AntiVoid = false,
     AntiKick = true, AntiRemoteBan = true, AntiDisconnect = true, AntiDetection = true,
     Fullbright = false, LowGFX = false,
 
+    -- HUD
     FPS = true, Ping = true, GameStatus = true,
     BlockedCount = 0, Logs = {}
 }
@@ -85,6 +94,8 @@ local freecamSavedCamType = nil
 local freecamPad
 local hitboxPart = nil
 local freecamMoveDir = Vector3.zero
+local skyPos = nil
+local lastCatchAll = 0
 
 local uiOpen = true
 local minimized = false
@@ -97,12 +108,16 @@ local lowGfxOriginals = {}
 local pingStat = nil
 local gameStatusText = ""
 
+-- Forward declarations
 local stopFly
 local updateESP
 local applyCharMods
 local restoreCharacter
 local setFullbright
 local toggleLowGFX
+local startSkyLock
+local stopSkyLock
+local catchAllHiders
 
 local function char() return LP.Character end
 local function hum() local c = char(); return c and c:FindFirstChildOfClass("Humanoid") end
@@ -132,10 +147,9 @@ local function refreshCharCache()
 end
 
 --==================================================
--- NHẬN DIỆN SEEKER (IT) ĐA TẦNG
+-- SEEKER DETECTION (IT!)
 --==================================================
-local seekerCache = {} -- [player] = {value=bool, time=number}
-
+local seekerCache = {}
 local SEEKER_KEYWORDS = {"seeker","hunter","it","tag","săn","người săn","chaser","monster","killer","slap"}
 
 local function matchSeekerText(txt)
@@ -144,7 +158,6 @@ local function matchSeekerText(txt)
     for _, kw in ipairs(SEEKER_KEYWORDS) do
         if low == kw then return true end
         if #kw > 2 and low:find(kw, 1, true) then
-            -- tránh nhầm "wait", "edit", "item", "exit"
             if kw == "it" then
                 if low == "it" or low == "it!" or low:find("[it]", 1, true) or low:find("'it'", 1, true) or low:find("it!", 1, true) then
                     return true
@@ -157,17 +170,13 @@ local function matchSeekerText(txt)
     return false
 end
 
--- Đọc giá trị Attribute / Value object
 local function inspectInstancesForSeeker(inst)
     if not inst then return false end
-    -- Attributes
     local okA, attrs = pcall(function() return inst:GetAttributes() end)
     if okA and type(attrs) == "table" then
         for k, v in pairs(attrs) do
             if type(k) == "string" and matchSeekerText(k) then
-                if v == true or (type(v) == "string" and matchSeekerText(v)) then
-                    return true
-                end
+                if v == true or (type(v) == "string" and matchSeekerText(v)) then return true end
             end
             if type(v) == "string" and (v == "Seeker" or v == "It" or matchSeekerText(v)) then
                 local kLow = tostring(k):lower()
@@ -177,7 +186,6 @@ local function inspectInstancesForSeeker(inst)
             end
         end
     end
-    -- CollectionService tag
     local okT, hasTag = pcall(function()
         for _, tag in ipairs(CollectionService:GetTags(inst)) do
             if matchSeekerText(tag) then return true end
@@ -186,24 +194,16 @@ local function inspectInstancesForSeeker(inst)
     end)
     if okT and hasTag then return true end
 
-    -- Value objects con trực tiếp
     for _, v in ipairs(inst:GetChildren()) do
-        if v:IsA("BoolValue") and matchSeekerText(v.Name) and v.Value == true then
-            return true
-        end
+        if v:IsA("BoolValue") and matchSeekerText(v.Name) and v.Value == true then return true end
         if v:IsA("StringValue") and matchSeekerText(v.Name) then
-            if matchSeekerText(v.Value) or v.Value == "Seeker" or v.Value == "It" then
-                return true
-            end
+            if matchSeekerText(v.Value) or v.Value == "Seeker" or v.Value == "It" then return true end
         end
-        if v:IsA("ObjectValue") and matchSeekerText(v.Name) and v.Value ~= nil then
-            return true
-        end
+        if v:IsA("ObjectValue") and matchSeekerText(v.Name) and v.Value ~= nil then return true end
     end
     return false
 end
 
--- Quét ObjectValue / StringValue toàn cục trỏ tới Seeker
 local function getGlobalSeekerTarget()
     local containers = {ReplicatedStorage, Workspace}
     for _, container in ipairs(containers) do
@@ -217,17 +217,15 @@ local function getGlobalSeekerTarget()
             elseif obj:IsA("StringValue") and matchSeekerText(obj.Name) then
                 if obj.Value ~= "" then return obj.Value end
             end
-            if obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Model") then
-                if matchSeekerText(obj.Name) then
-                    for _, ch in ipairs(obj:GetChildren()) do
-                        if ch:IsA("ObjectValue") and ch.Value then
-                            if ch.Value:IsA("Player") then return ch.Value.Name end
-                            if ch.Value:IsA("Model") and Players:GetPlayerFromCharacter(ch.Value) then
-                                return Players:GetPlayerFromCharacter(ch.Value).Name
-                            end
+            if (obj:IsA("Folder") or obj:IsA("Configuration") or obj:IsA("Model")) and matchSeekerText(obj.Name) then
+                for _, ch in ipairs(obj:GetChildren()) do
+                    if ch:IsA("ObjectValue") and ch.Value then
+                        if ch.Value:IsA("Player") then return ch.Value.Name end
+                        if ch.Value:IsA("Model") and Players:GetPlayerFromCharacter(ch.Value) then
+                            return Players:GetPlayerFromCharacter(ch.Value).Name
                         end
-                        if ch:IsA("StringValue") and ch.Value ~= "" then return ch.Value end
                     end
+                    if ch:IsA("StringValue") and ch.Value ~= "" then return ch.Value end
                 end
             end
         end
@@ -235,13 +233,11 @@ local function getGlobalSeekerTarget()
     return nil
 end
 
--- Kiểm tra người đang được quan sát ("Bạn đang theo dõi 'It!'")
 local function getSpectatingTarget()
     for _, obj in ipairs(PG:GetDescendants()) do
         if obj:IsA("TextLabel") and obj.Visible and obj.Text ~= "" then
             local t = obj.Text
             if t:find("theo dõi", 1, true) or t:find("spectat", 1, true) or t:find("observ", 1, true) then
-                -- Lấy tên trong dấu nháy '...' hoặc "..."
                 local name = t:match("'(.-)'") or t:match('"(.-)"')
                 if name and #name > 0 then return name end
             end
@@ -252,35 +248,25 @@ end
 
 local function computeSeeker(p)
     if not p then return false end
-    -- 1. Player attributes & values
     if inspectInstancesForSeeker(p) then return true end
+    if p.Team and matchSeekerText(p.Team.Name) then return true end
 
-    -- 2. Team
-    if p.Team then
-        if matchSeekerText(p.Team.Name) then return true end
-    end
-
-    -- 3. Character attributes, values, tags
     local c = p.Character
     if c then
         if inspectInstancesForSeeker(c) then return true end
-        -- Tool trong Character / Backpack
         for _, container in ipairs({c, p:FindFirstChildOfClass("Backpack")}) do
             if container then
                 for _, obj in ipairs(container:GetChildren()) do
                     if obj:IsA("Tool") then
-                        if matchSeekerText(obj.Name) or matchSeekerText(obj.ToolTip) then
-                            return true
-                        end
+                        if matchSeekerText(obj.Name) or matchSeekerText(obj.ToolTip) then return true end
                         if inspectInstancesForSeeker(obj) then return true end
                     end
-                    if obj:IsA("Accessory") or obj:IsA("Shirt") or obj:IsA("Pants") then
-                        if matchSeekerText(obj.Name) then return true end
+                    if (obj:IsA("Accessory") or obj:IsA("Shirt") or obj:IsA("Pants")) and matchSeekerText(obj.Name) then
+                        return true
                     end
                 end
             end
         end
-        -- Nameplate / Billboard trên đầu
         local head = c:FindFirstChild("Head") or c:FindFirstChild("HumanoidRootPart")
         if head then
             for _, d in ipairs(head:GetDescendants()) do
@@ -292,7 +278,6 @@ local function computeSeeker(p)
                 end
             end
         end
-        -- Kiểm tra màu/Highlight đặc trưng nếu có
         local hl = c:FindFirstChildOfClass("Highlight")
         if hl then
             local col = hl.FillColor
@@ -300,17 +285,11 @@ local function computeSeeker(p)
         end
     end
 
-    -- 4. ObjectValue / StringValue toàn cục
     local globalName = getGlobalSeekerTarget()
-    if globalName and (p.Name == globalName or p.DisplayName == globalName) then
-        return true
-    end
+    if globalName and (p.Name == globalName or p.DisplayName == globalName) then return true end
 
-    -- 5. Spectate target name
     local spec = getSpectatingTarget()
-    if spec and (p.Name == spec or p.DisplayName == spec) then
-        return true
-    end
+    if spec and (p.Name == spec or p.DisplayName == spec) then return true end
 
     return false
 end
@@ -319,9 +298,7 @@ local function isSeeker(p)
     if not p or p == LP then return false end
     local cached = seekerCache[p]
     local now = os.clock()
-    if cached and now - cached.time < 0.4 then
-        return cached.value
-    end
+    if cached and now - cached.time < 0.4 then return cached.value end
     local val = false
     local ok, res = pcall(computeSeeker, p)
     if ok then val = res end
@@ -333,11 +310,8 @@ local function isLocalSeeker()
     return isSeeker(LP)
 end
 
-Players.PlayerRemoving:Connect(function(p)
-    seekerCache[p] = nil
-end)
+Players.PlayerRemoving:Connect(function(p) seekerCache[p] = nil end)
 
--- Lọc tên đồ hóa thân (bỏ hoàn toàn bộ phận R6/R15)
 local BODY_PART_WORDS = {
     "humanoid","root","torso","arm","leg","head","foot","hand",
     "upper","lower","left","right","mesh","shirt","pants","face",
@@ -809,7 +783,7 @@ AlertLabel.Parent = AlertUI
 Instance.new("UICorner", AlertLabel).CornerRadius = UDim.new(0, 8)
 
 local function updateSeekerAlert()
-    if not S.SeekerAlert or panicMode or isLocalSeeker() then
+    if not S.SeekerAlert or panicMode or isLocalSeeker() or S.SkyLock then
         AlertLabel.Visible = false
         for _, f in pairs(alertEdges) do
             if f.BackgroundTransparency ~= 1 then f.BackgroundTransparency = 1 end
@@ -833,7 +807,7 @@ local function updateSeekerAlert()
 end
 
 --==================================================
--- CHARACTER / NOCLIP / STEALTH / WALLHIDE / HITBOX
+-- HITBOX & CHARACTER MODS
 --==================================================
 local function updateHitbox()
     local c = char()
@@ -857,8 +831,13 @@ local function updateHitbox()
             p.Parent = c
             hitboxPart = p
         end
+        if hitboxPart.Size ~= Vector3.new(15, 15, 15) and not S.BurstActive then
+            -- giữ kích thước do catchAll set nếu chưa reset
+        end
+        if not S._CatchAllTemp then
+            hitboxPart.Size = Vector3.new(15, 15, 15)
+        end
         hitboxPart.CFrame = root.CFrame
-        hitboxPart.Size = Vector3.new(15, 15, 15)
     elseif hitboxPart then
         hitboxPart:Destroy()
         hitboxPart = nil
@@ -872,18 +851,20 @@ applyCharMods = function()
 
     for part, data in pairs(charParts) do
         if part and part.Parent then
-            if S.Noclip or S.WallHide then
+            if S.Noclip or S.WallHide or S.SkyLock then
                 if part.CanCollide then part.CanCollide = false end
             else
                 if data.col ~= nil and part.CanCollide ~= data.col then
                     part.CanCollide = data.col
                 end
             end
-            if S.WallHide then
+
+            if S.WallHide or S.SkyLock then
                 if not part.Anchored then part.Anchored = true end
             else
                 if part.Anchored and not S.Fly then part.Anchored = false end
             end
+
             if S.StealthInvisible then
                 if part.LocalTransparencyModifier ~= 1 then part.LocalTransparencyModifier = 1 end
                 if part.Transparency ~= 1 then part.Transparency = 1 end
@@ -917,29 +898,128 @@ applyCharMods = function()
         end
     end
 
-    local h = hum()
-    if h then
-        if S.WalkEnabled and not S.Fly and not S.BurstActive then
-            if h.WalkSpeed ~= S.WalkSpeed then h.WalkSpeed = S.WalkSpeed end
+    -- Sky Lock ép vị trí cố định trên trời
+    if S.SkyLock and skyPos then
+        local root = hrp()
+        if root then
+            if not root.Anchored then root.Anchored = true end
+            if (root.Position - skyPos).Magnitude > 1 then
+                root.CFrame = CFrame.new(skyPos)
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.AssemblyAngularVelocity = Vector3.zero
+            end
         end
-        if S.JumpEnabled and not S.Fly then
-            if h.JumpPower ~= S.JumpPower then
-                h.UseJumpPower = true
-                h.JumpPower = S.JumpPower
+        local h = hum()
+        if h then
+            if not h.PlatformStand then h.PlatformStand = true end
+            if h.WalkSpeed ~= 0 then h.WalkSpeed = 0 end
+        end
+    else
+        local h = hum()
+        if h then
+            if S.WalkEnabled and not S.Fly and not S.BurstActive then
+                if h.WalkSpeed ~= S.WalkSpeed then h.WalkSpeed = S.WalkSpeed end
+            end
+            if S.JumpEnabled and not S.Fly then
+                if h.JumpPower ~= S.JumpPower then
+                    h.UseJumpPower = true
+                    h.JumpPower = S.JumpPower
+                end
             end
         end
     end
 end
 
 RunService.Stepped:Connect(function()
-    if not S.Noclip and not S.WallHide then return end
+    if not S.Noclip and not S.WallHide and not S.SkyLock then return end
     for part in pairs(charParts) do
         if part and part.Parent then
-            if part.CanCollide then part.CanCollide = false end
-            if S.WallHide and not part.Anchored then part.Anchored = true end
+            if S.Noclip or S.WallHide or S.SkyLock then
+                if part.CanCollide then part.CanCollide = false end
+            end
+            if S.WallHide or S.SkyLock then
+                if not part.Anchored then part.Anchored = true end
+            end
+        end
+    end
+    if S.SkyLock and skyPos then
+        local r = hrp()
+        if r then
+            if not r.Anchored then r.Anchored = true end
+            if (r.Position - skyPos).Magnitude > 1 then
+                r.CFrame = CFrame.new(skyPos)
+                r.AssemblyLinearVelocity = Vector3.zero
+            end
         end
     end
 end)
+
+--==================================================
+-- SKY LOCK (HIDER)
+--==================================================
+startSkyLock = function()
+    local root = hrp()
+    local h = hum()
+    if not root or not h then return end
+
+    if S.Fly then stopFly() end
+    if S.WallHide then
+        S.WallHide = false
+        if toggleCallbacks.WallHide then toggleCallbacks.WallHide() end
+    end
+
+    S.SkyLock = true
+    local x, z = root.Position.X, root.Position.Z
+    skyPos = Vector3.new(x, S.SkyHeight, z)
+
+    for part in pairs(charParts) do
+        if part and part.Parent then
+            part.Anchored = true
+            part.CanCollide = false
+            part.AssemblyLinearVelocity = Vector3.zero
+        end
+    end
+    root.Anchored = true
+    root.CFrame = CFrame.new(skyPos)
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.AssemblyAngularVelocity = Vector3.zero
+    h.PlatformStand = true
+    h.WalkSpeed = 0
+
+    log("☁️ Sky Lock ON tại độ cao " .. S.SkyHeight .. " studs")
+end
+
+stopSkyLock = function()
+    S.SkyLock = false
+    skyPos = nil
+
+    local root = hrp()
+    local h = hum()
+
+    for part in pairs(charParts) do
+        if part and part.Parent then
+            part.Anchored = false
+            part.AssemblyLinearVelocity = Vector3.zero
+        end
+    end
+
+    if h then
+        h.PlatformStand = false
+        h.WalkSpeed = S.WalkEnabled and S.WalkSpeed or 16
+    end
+
+    if root then
+        local target = lastSafeCFrame or savedCFrame
+        if target then
+            root.CFrame = target + Vector3.new(0, 3, 0)
+        else
+            root.CFrame = CFrame.new(root.Position.X, 100, root.Position.Z)
+        end
+        root.AssemblyLinearVelocity = Vector3.zero
+    end
+
+    log("⬇️ Đã tắt Sky Lock, trở về mặt đất")
+end
 
 --==================================================
 -- FLY & FREECAM
@@ -956,6 +1036,7 @@ stopFly = function()
 end
 
 local function startFly()
+    if S.SkyLock then stopSkyLock() end
     local root = hrp()
     local h = hum()
     if not root or not h then return end
@@ -1128,7 +1209,7 @@ toggleLowGFX = function(v)
 end
 
 --==================================================
--- KILL / TAG REMOTES & AUTO TAG
+-- KILL / TAG REMOTES + CATCH ALL (SEEKER)
 --==================================================
 local killRemotes = {}
 local function scanKillRemotes()
@@ -1136,8 +1217,27 @@ local function scanKillRemotes()
     for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
         if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
             local n = obj.Name:lower()
-            if n:find("kill") or n:find("tag") or n:find("hit") or n:find("catch") or n:find("stun") or n:find("slap") then
+            if n:find("kill") or n:find("tag") or n:find("hit") or n:find("catch")
+            or n:find("stun") or n:find("slap") or n:find("caught") or n:find("seeker") then
                 table.insert(killRemotes, obj)
+            end
+        end
+    end
+end
+
+local function activateSeekerTools()
+    local c = char()
+    local containers = {c, LP:FindFirstChildOfClass("Backpack")}
+    for _, cont in ipairs(containers) do
+        if cont then
+            for _, obj in ipairs(cont:GetChildren()) do
+                if obj:IsA("Tool") then
+                    local n = obj.Name:lower()
+                    if n:find("tag") or n:find("slap") or n:find("hand") or n:find("sword")
+                    or n:find("bat") or n:find("catch") or n:find("hit") or n:find("seeker") then
+                        pcall(function() obj:Activate() end)
+                    end
+                end
             end
         end
     end
@@ -1148,17 +1248,95 @@ local function tagTarget(target)
     local c = target.Character
     if not c then return end
     local h = c:FindFirstChildOfClass("Humanoid")
+    local r = c:FindFirstChild("HumanoidRootPart")
     if #killRemotes == 0 then scanKillRemotes() end
-    for _, r in ipairs(killRemotes) do
-        pcall(function()
-            if r:IsA("RemoteEvent") then
-                r:FireServer(target); r:FireServer(c); r:FireServer(h); r:FireServer(target.Name)
-            else
-                r:InvokeServer(target)
-            end
-        end)
+
+    local argSets = {
+        {target}, {c}, {h}, {r},
+        {target.Name}, {target, true}, {c, true}, {true, target},
+        {target.Character}, {target.UserId}, {target, c}, {c, h}
+    }
+    for _, rem in ipairs(killRemotes) do
+        for _, args in ipairs(argSets) do
+            pcall(function()
+                if rem:IsA("RemoteEvent") then
+                    rem:FireServer(table.unpack(args))
+                else
+                    rem:InvokeServer(table.unpack(args))
+                end
+            end)
+        end
     end
     if h then pcall(function() h.Health = 0 end) end
+end
+
+catchAllHiders = function()
+    if S.SkyLock then
+        stopSkyLock()
+        if toggleCallbacks.SkyLock then toggleCallbacks.SkyLock() end
+    end
+
+    scanKillRemotes()
+    local hiders = {}
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP and not isSeeker(p) then
+            local c = p.Character
+            local r = c and c:FindFirstChild("HumanoidRootPart")
+            if c and r then table.insert(hiders, p) end
+        end
+    end
+    if #hiders == 0 then
+        log("Không có Hider nào để bắt")
+        return 0
+    end
+
+    local root = hrp()
+    if not root then return 0 end
+
+    local oldHitbox = S.HitboxExpander
+    S._CatchAllTemp = true
+    S.HitboxExpander = true
+    updateHitbox()
+    if hitboxPart then
+        hitboxPart.Size = Vector3.new(80, 80, 80)
+        hitboxPart.CanTouch = true
+        hitboxPart.CanCollide = false
+    end
+
+    local caught = 0
+    local seekerMode = isLocalSeeker()
+
+    for _, hider in ipairs(hiders) do
+        local hc = hider.Character
+        local hr = hc and hc:FindFirstChild("HumanoidRootPart")
+        if hr then
+            -- Teleport sát người hider
+            root.Anchored = false
+            root.CFrame = hr.CFrame * CFrame.new(0, 0, 2)
+            if hitboxPart then hitboxPart.CFrame = hr.CFrame end
+            task.wait(0.04)
+
+            activateSeekerTools()
+            tagTarget(hider)
+
+            root.CFrame = hr.CFrame
+            if hitboxPart then hitboxPart.CFrame = hr.CFrame end
+            task.wait(0.03)
+            caught += 1
+        end
+    end
+
+    S.HitboxExpander = oldHitbox
+    S._CatchAllTemp = nil
+    if not oldHitbox and hitboxPart then
+        hitboxPart:Destroy()
+        hitboxPart = nil
+    elseif hitboxPart then
+        hitboxPart.Size = Vector3.new(15, 15, 15)
+    end
+
+    log(string.format("🎯 Đã bắt toàn bộ %d/%d người! (%s)", caught, #hiders, seekerMode and "Seeker" or "Thử lệnh"))
+    return caught
 end
 
 --==================================================
@@ -1221,7 +1399,8 @@ local CONFIG_KEYS = {
     "StealthInvisible","WalkEnabled","WalkSpeed","JumpEnabled","JumpPower","InfiniteJump",
     "Noclip","Invisible","WallHide","AutoBunnyHop","HitboxExpander","FlySpeed","FreecamSpeed",
     "AutoEscape","SmartCoin","AutoTag","AutoRejoin","AntiAFK","AntiVoid","AntiKick",
-    "AntiRemoteBan","AntiDisconnect","AntiDetection","Fullbright","LowGFX","FPS","Ping","GameStatus"
+    "AntiRemoteBan","AntiDisconnect","AntiDetection","Fullbright","LowGFX","FPS","Ping","GameStatus",
+    "SkyLock","SkyHeight","AutoCatchAll"
 }
 
 local function saveConfig()
@@ -1258,6 +1437,7 @@ local function loadConfig()
     if S.LowGFX then toggleLowGFX(true) end
     if S.Fly then startFly() end
     if S.Freecam then startFreecam() end
+    if S.SkyLock then startSkyLock() end
     log("Đã tải cấu hình")
 end
 
@@ -1440,7 +1620,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -95, 1, 0)
 Title.Position = UDim2.fromOffset(30, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "HIDE & SEEK EXTREME • v12.1"
+Title.Text = "HIDE & SEEK EXTREME • v12.2"
 Title.TextColor3 = C.TextDark
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 10
@@ -1697,7 +1877,8 @@ local function speedChoices(title, values, key)
 
     for _, value in ipairs(values) do
         local b = Instance.new("TextButton")
-        b.Size = UDim2.fromOffset(42, 22)
+        local width = math.max(42, #tostring(value) * 7 + 10)
+        b.Size = UDim2.fromOffset(width, 22)
         b.BackgroundColor3 = C.White
         b.Text = tostring(value)
         b.TextColor3 = C.TextDark
@@ -1712,6 +1893,10 @@ local function speedChoices(title, values, key)
         b.MouseButton1Click:Connect(function()
             S[key] = value
             refresh()
+            if key == "SkyHeight" and S.SkyLock then
+                startSkyLock()
+                log("Đổi độ cao Sky Lock: " .. tostring(value))
+            end
         end)
     end
     refresh()
@@ -1898,6 +2083,28 @@ local function renderTab(tab)
         corner(info, 5)
 
     elseif tab == "NHÂN VẬT" then
+        -- ===== SKY LOCK (HIDER) =====
+        groupTitle("TRÊN TRỜI & CỐ ĐỊNH (HIDER)")
+        speedChoices("ĐỘ CAO SKY (STUDS)", {3000, 8000, 15000, 25000}, "SkyHeight")
+        local gSky = grid()
+        toggle(gSky, "☁️ Sky Lock (Trên trời)", "SkyLock", function(v)
+            if v then
+                startSkyLock()
+            else
+                stopSkyLock()
+            end
+        end)
+        action(gSky, "☁️ Lên trời ngay", function()
+            S.SkyLock = true
+            if toggleCallbacks.SkyLock then toggleCallbacks.SkyLock() end
+            startSkyLock()
+        end, C.Teal)
+        action(gSky, "⬇️ Về mặt đất", function()
+            stopSkyLock()
+            if toggleCallbacks.SkyLock then toggleCallbacks.SkyLock() end
+        end, C.Orange)
+
+        -- ===== WALK / JUMP =====
         speedChoices("WALK SPEED", {16,28,45,70,110}, "WalkSpeed")
         local g0 = grid()
         toggle(g0, "Bật WalkSpeed", "WalkEnabled")
@@ -1916,6 +2123,7 @@ local function renderTab(tab)
         toggle(g1, "Bật JumpPower", "JumpEnabled")
         toggle(g1, "Auto Bunny Hop", "AutoBunnyHop")
 
+        -- ===== XUYÊN TƯỜNG =====
         groupTitle("XUYÊN TƯỜNG & SINH TỒN")
         local g2 = grid()
         toggle(g2, "Noclip (Xuyên tường)", "Noclip", function() applyCharMods() end)
@@ -1923,14 +2131,28 @@ local function renderTab(tab)
         toggle(g2, "Invisible cục bộ", "Invisible", function() applyCharMods() end)
         toggle(g2, "Infinite Jump", "InfiniteJump")
 
-        groupTitle("HỖ TRỢ SEEKER")
-        local g3 = grid()
-        toggle(g3, "Hitbox Expander (15x15)", "HitboxExpander", function(v)
+        -- ===== HỖ TRỢ SEEKER: BẮT TOÀN BỘ =====
+        groupTitle("HỖ TRỢ SEEKER (BẮT TẤT CẢ)")
+        local gCatch = grid()
+        action(gCatch, "🎯 BẮT TẤT CẢ NGƯỜI", function()
+            task.spawn(function()
+                catchAllHiders()
+            end)
+        end, C.Red)
+        toggle(gCatch, "Auto Catch All (Seeker)", "AutoCatchAll", function(v)
+            if v then
+                scanKillRemotes()
+                log("Bật Auto Catch All (khi làm Seeker)")
+            else
+                log("Tắt Auto Catch All")
+            end
+        end)
+        toggle(gCatch, "Hitbox Expander (15x15)", "HitboxExpander", function(v)
             if v then log("Bật Hitbox Expander") else
                 if hitboxPart then hitboxPart:Destroy(); hitboxPart = nil end
             end
         end)
-        toggle(g3, "Auto Tag (Khi làm Seeker)", "AutoTag")
+        toggle(gCatch, "Auto Tag (Khi làm Seeker)", "AutoTag")
 
         groupTitle("KHÔI PHỤC")
         local g4 = grid()
@@ -2060,8 +2282,11 @@ local function renderTab(tab)
             S.AutoCoin = false; S.AutoEscape = false; S.SeekerAlert = false
             S.AntiAFK = false; S.AntiVoid = false
             S.BurstActive = false
+            S.SkyLock = false
+            S.AutoCatchAll = false
             stopFly()
             stopFreecam()
+            stopSkyLock()
             if S.LowGFX then toggleLowGFX(false) end
             restoreCharacter()
             clearESP()
@@ -2149,6 +2374,11 @@ quickButton("💰 XU", function()
     task.spawn(function()
         local n = teleportAllCoins(20)
         log("Đã gom " .. n .. " xu")
+    end)
+end)
+quickButton("🎯 ALL", function()
+    task.spawn(function()
+        catchAllHiders()
     end)
 end)
 quickButton("🛡 FIX", restoreCharacter)
@@ -2282,6 +2512,7 @@ function teleportTo(p)
     local root = hrp()
     local target = p and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
     if root and target then
+        if S.SkyLock then stopSkyLock(); if toggleCallbacks.SkyLock then toggleCallbacks.SkyLock() end end
         root.CFrame = target.CFrame * CFrame.new(0,0,4)
         log("Đã dịch chuyển đến " .. p.Name)
     else
@@ -2301,6 +2532,7 @@ end
 function returnPosition()
     local root = hrp()
     if root and savedCFrame then
+        if S.SkyLock then stopSkyLock(); if toggleCallbacks.SkyLock then toggleCallbacks.SkyLock() end end
         root.CFrame = savedCFrame + Vector3.new(0,3,0)
         log("Đã quay về vị trí lưu")
     else
@@ -2327,6 +2559,10 @@ end
 
 restoreCharacter = function()
     stopFly()
+    stopSkyLock()
+    S.SkyLock = false
+    skyPos = nil
+
     if hitboxPart then hitboxPart:Destroy(); hitboxPart = nil end
 
     S.Noclip = false
@@ -2384,7 +2620,7 @@ pcall(function()
 end)
 
 UserInputService.JumpRequest:Connect(function()
-    if not S.InfiniteJump or S.Fly then return end
+    if not S.InfiniteJump or S.Fly or S.SkyLock then return end
     local h = hum()
     if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end
 end)
@@ -2401,6 +2637,9 @@ LP.CharacterAdded:Connect(function()
         Lighting.OutdoorAmbient = Color3.new(1,1,1)
         Lighting.Brightness = 2
     end
+    if S.SkyLock then
+        startSkyLock()
+    end
     log("Nhân vật hồi sinh")
 end)
 
@@ -2411,6 +2650,7 @@ local lastSafeCheck = 0
 local lastEscapeCheck = 0
 local lastStatusScan = 0
 local lastAutoTag = 0
+local lastAutoCatch = 0
 
 RunService.Heartbeat:Connect(function()
     local now = os.clock()
@@ -2418,7 +2658,7 @@ RunService.Heartbeat:Connect(function()
     if S.BurstActive and now >= burstEnd then
         S.BurstActive = false
         local h = hum()
-        if h then h.WalkSpeed = S.WalkEnabled and S.WalkSpeed or 16 end
+        if h and not S.SkyLock then h.WalkSpeed = S.WalkEnabled and S.WalkSpeed or 16 end
         if toggleCallbacks.BurstActive then toggleCallbacks.BurstActive() end
         log("Speed Burst kết thúc")
     end
@@ -2433,7 +2673,7 @@ RunService.Heartbeat:Connect(function()
         local root = hrp()
         local h = hum()
 
-        if S.AutoBunnyHop and h and root and not S.Fly and not S.Freecam then
+        if S.AutoBunnyHop and h and root and not S.Fly and not S.Freecam and not S.SkyLock then
             if h.FloorMaterial ~= Enum.Material.Air and h.MoveDirection.Magnitude > 0.1 then
                 h:ChangeState(Enum.HumanoidStateType.Jumping)
             end
@@ -2441,12 +2681,12 @@ RunService.Heartbeat:Connect(function()
 
         if now - lastSafeCheck >= 0.8 then
             lastSafeCheck = now
-            if root and h and h.FloorMaterial ~= Enum.Material.Air and root.Position.Y > 5 and not S.Fly then
+            if root and h and h.FloorMaterial ~= Enum.Material.Air and root.Position.Y > 5 and not S.Fly and not S.SkyLock then
                 lastSafeCFrame = root.CFrame
             end
         end
 
-        if root and S.AntiVoid and not S.Fly then
+        if root and S.AntiVoid and not S.Fly and not S.SkyLock then
             if root.Position.Y < -60 then
                 local target = lastSafeCFrame or savedCFrame
                 if target then
@@ -2457,7 +2697,7 @@ RunService.Heartbeat:Connect(function()
             end
         end
 
-        if S.AutoEscape and now - lastEscapeCheck >= 0.25 and root and not isLocalSeeker() then
+        if S.AutoEscape and now - lastEscapeCheck >= 0.25 and root and not isLocalSeeker() and not S.SkyLock then
             lastEscapeCheck = now
             local seeker, dist = getNearestSeeker(8)
             if seeker and seeker.Character and seeker.Character:FindFirstChild("HumanoidRootPart") then
@@ -2470,12 +2710,23 @@ RunService.Heartbeat:Connect(function()
             end
         end
 
-        if S.AutoTag and isLocalSeeker() and now - lastAutoTag >= 0.35 then
+        if S.AutoTag and isLocalSeeker() and now - lastAutoTag >= 0.35 and not S.SkyLock then
             lastAutoTag = now
             local hider, dist = getNearestHider(50)
             if hider and hider.Character and hider.Character:FindFirstChild("HumanoidRootPart") then
                 root.CFrame = hider.Character.HumanoidRootPart.CFrame + Vector3.new(0, 3, 0)
                 tagTarget(hider)
+            end
+        end
+
+        -- Auto Catch All (khi làm Seeker)
+        if S.AutoCatchAll and isLocalSeeker() and now - lastAutoCatch >= 1.5 and not S.SkyLock then
+            lastAutoCatch = now
+            local hider, dist = getNearestHider(500)
+            if hider then
+                task.spawn(function()
+                    catchAllHiders()
+                end)
             end
         end
 
@@ -2498,6 +2749,7 @@ RunService.Heartbeat:Connect(function()
         if S.Ping then table.insert(lines, "PING: " .. getPing() .. "ms") end
         if S.BlockedCount > 0 then table.insert(lines, "Chặn: " .. S.BlockedCount) end
         if S.GameStatus and gameStatusText ~= "" then table.insert(lines, "Ván: " .. gameStatusText) end
+        if S.SkyLock then table.insert(lines, "SKY: " .. S.SkyHeight) end
         HUDText.Text = table.concat(lines, "\n")
         HUD.Visible = (not panicMode) and (#lines > 0)
 
@@ -2507,7 +2759,7 @@ RunService.Heartbeat:Connect(function()
         end
     end
 
-    if S.AutoCoin and now - lastCoinAuto >= 0.8 and not panicMode then
+    if S.AutoCoin and now - lastCoinAuto >= 0.8 and not panicMode and not S.SkyLock then
         lastCoinAuto = now
         task.spawn(function()
             if S.SmartCoin then
@@ -2537,6 +2789,7 @@ end)
 GUI.Destroying:Connect(function()
     stopFly()
     stopFreecam()
+    stopSkyLock()
     clearESP()
     clearTracers()
     if S.Fullbright then setFullbright(false) end
@@ -2552,6 +2805,6 @@ renderTab("ESP")
 Window.Visible = true
 uiOpen = true
 ToggleBar.Text = "☰ HIDE & SEEK"
-log("v12.1 FULL sẵn sàng")
+log("v12.2 FULL sẵn sàng")
 
-print("[HSE] v12.1 loaded - Đã sửa nhận diện Seeker (It!) và lọc bỏ RightFoot/LeftFoot.")
+print("[HSE] v12.2 FULL loaded - Đã thêm Seeker Catch All & Hider Sky Lock.")
