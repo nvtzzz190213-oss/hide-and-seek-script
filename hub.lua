@@ -1,4 +1,4 @@
--- [[ OBBY FOR FREE REWARDS - AUTO COMPLETE + TELEPORT CHECKPOINT ]]
+-- [[ OBBY FREE REWARDS - TỰ ĐỘNG DÒ REMOTE & TELEPORT CHECKPOINT ]]
 -- Tương thích: Delta Executor (Mobile + PC) | Tiếng Việt
 
 local Players = game:GetService("Players")
@@ -13,7 +13,6 @@ if playerGui and playerGui:FindFirstChild("ObbyAutoGui") then
     playerGui.ObbyAutoGui:Destroy()
 end
 
--- ===== MÀU SẮC =====
 local Theme = {
     Bg      = Color3.fromRGB(13, 16, 23),
     Panel   = Color3.fromRGB(20, 25, 36),
@@ -21,13 +20,11 @@ local Theme = {
     Accent  = Color3.fromRGB(88, 166, 255),
     Success = Color3.fromRGB(46, 204, 113),
     Danger  = Color3.fromRGB(231, 76, 60),
-    Gold    = Color3.fromRGB(255, 205, 60),
     Text    = Color3.fromRGB(242, 246, 255),
     Sub     = Color3.fromRGB(148, 163, 184),
     Stroke  = Color3.fromRGB(48, 58, 80)
 }
 
--- ===== TRẠNG THÁI =====
 local State = {
     AutoTeleport = false,
     TeleportDelay = 0.8,
@@ -35,10 +32,10 @@ local State = {
     MaxCheckpoint = 70,
     AutoComplete = false,
     AntiAFK = true,
-    Logs = {}
+    Logs = {},
+    FoundRemotes = {}
 }
 
--- ===== HÀM TIỆN ÍCH =====
 local function getHRP()
     local char = LocalPlayer.Character
     return char and char:FindFirstChild("HumanoidRootPart")
@@ -49,7 +46,62 @@ local function addLog(msg)
     if #State.Logs > 15 then table.remove(State.Logs) end
 end
 
--- ===== TELEPORT CHECKPOINT =====
+-- ===== 1. TỰ ĐỘNG DÒ REMOTE =====
+local function scanForRemotes()
+    State.FoundRemotes = {}
+    for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
+        if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
+            local name = obj.Name:lower()
+            -- Ưu tiên các remote có tên liên quan đến hoàn thành, obby, nhận thưởng
+            if name:find("complete") or name:find("obby") or name:find("finish")
+            or name:find("reward") or name:find("claim") or name:find("win")
+            or name:find("end") then
+                table.insert(State.FoundRemotes, obj)
+            end
+        end
+    end
+    -- Nếu không tìm thấy remote nào khớp, thử lấy tất cả RemoteEvent
+    if #State.FoundRemotes == 0 then
+        for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
+            if obj:IsA("RemoteEvent") then
+                table.insert(State.FoundRemotes, obj)
+            end
+        end
+    end
+    addLog("[*] Tìm thấy " .. #State.FoundRemotes .. " remote tiềm năng")
+end
+
+-- ===== 2. GỬI SỰ KIỆN HOÀN THÀNH QUA NHIỀU KIỂU =====
+local function fireCompletionEvents()
+    if #State.FoundRemotes == 0 then
+        scanForRemotes()
+    end
+
+    -- Các bộ tham số mẫu từ cộng đồng
+    local argSets = {
+        {17, "complete the obby", 22, 100, true},
+        {17, "complete the obby", 22, 100},
+        {1, "complete"},
+        {},
+        {true},
+        {1}
+    }
+
+    for _, remote in ipairs(State.FoundRemotes) do
+        for _, args in ipairs(argSets) do
+            pcall(function()
+                if remote:IsA("RemoteEvent") then
+                    remote:FireServer(table.unpack(args))
+                else
+                    remote:InvokeServer(table.unpack(args))
+                end
+            end)
+        end
+    end
+    addLog("[✓] Đã thử gửi sự kiện hoàn thành qua " .. #State.FoundRemotes .. " remote")
+end
+
+-- ===== 3. TELEPORT CHECKPOINT =====
 local function teleportToCheckpoint(index)
     local checkpoints = Workspace:FindFirstChild("Checkpoints")
     if not checkpoints then
@@ -58,7 +110,7 @@ local function teleportToCheckpoint(index)
     end
     local model = checkpoints:FindFirstChild(tostring(index))
     if not model then
-        -- Thử tìm theo tên khác (Checkpoint1, Checkpoint_1...)
+        -- Thử tìm theo tên khác
         for _, obj in ipairs(checkpoints:GetChildren()) do
             if obj.Name:find(tostring(index)) then
                 model = obj
@@ -72,7 +124,6 @@ local function teleportToCheckpoint(index)
     end
     local part = model:FindFirstChildWhichIsA("BasePart")
     if not part then
-        -- Thử tìm part bên trong model
         for _, d in ipairs(model:GetDescendants()) do
             if d:IsA("BasePart") then part = d; break end
         end
@@ -86,38 +137,7 @@ local function teleportToCheckpoint(index)
     return true
 end
 
--- ===== TỰ ĐỘNG HOÀN THÀNH OBBY =====
-local function fireCompletionEvent()
-    local events = ReplicatedStorage:FindFirstChild("events")
-    if not events then
-        addLog("[!] Không tìm thấy ReplicatedStorage.events")
-        return false
-    end
-    local ev = events:FindFirstChild("eventCompleted")
-    if not ev then
-        addLog("[!] Không tìm thấy eventCompleted")
-        return false
-    end
-    -- Gọi sự kiện với bộ tham số mẫu từ cộng đồng
-    local args = {
-        [1] = 17,
-        [2] = "complete the obby",
-        [3] = 22,
-        [5] = 100,
-        [6] = true
-    }
-    local ok = pcall(function()
-        ev:FireServer(table.unpack(args))
-    end)
-    if ok then
-        addLog("[✓] Đã gửi eventCompleted")
-    else
-        addLog("[!] Lỗi khi gửi eventCompleted")
-    end
-    return ok
-end
-
--- ===== VÒNG LẶP TELEPORT TỰ ĐỘNG =====
+-- ===== 4. VÒNG LẶP TỰ ĐỘNG =====
 task.spawn(function()
     while task.wait(0.2) do
         if State.AutoTeleport then
@@ -137,17 +157,16 @@ task.spawn(function()
     end
 end)
 
--- ===== VÒNG LẶP TỰ ĐỘNG COMPLETE =====
 task.spawn(function()
     while task.wait(2) do
         if State.AutoComplete then
-            fireCompletionEvent()
+            fireCompletionEvents()
             task.wait(1)
         end
     end
 end)
 
--- ===== ANTI-AFK =====
+-- ===== 5. ANTI-AFK =====
 pcall(function()
     LocalPlayer.Idled:Connect(function()
         if State.AntiAFK then
@@ -158,7 +177,7 @@ pcall(function()
     end)
 end)
 
--- ===== GIAO DIỆN =====
+-- ===== 6. GIAO DIỆN =====
 local ScreenGui = Instance.new("ScreenGui")
 ScreenGui.Name = "ObbyAutoGui"
 ScreenGui.ResetOnSpawn = false
@@ -173,7 +192,6 @@ local function updateScale()
 end
 updateScale()
 
--- Kéo thả
 local activeDrag = nil
 local function makeDraggable(frame, handle)
     local startPos, startInput
@@ -196,7 +214,6 @@ UserInputService.InputChanged:Connect(function(input)
     end
 end)
 
--- Nút bật/tắt ngang
 local ToggleBar = Instance.new("Frame", ScreenGui)
 ToggleBar.Size = UDim2.fromOffset(120, 32)
 ToggleBar.Position = UDim2.new(0, 12, 0, 12)
@@ -219,10 +236,9 @@ ToggleText.Size = UDim2.new(1, -26, 1, 0); ToggleText.Text = "☰ OBBY AUTO"
 ToggleText.TextColor3 = Theme.Text; ToggleText.Font = Enum.Font.GothamBold; ToggleText.TextSize = 11
 ToggleText.TextXAlignment = Enum.TextXAlignment.Left
 
--- Cửa sổ chính
 local MainFrame = Instance.new("Frame", ScreenGui)
-MainFrame.Size = UDim2.fromOffset(260, 280)
-MainFrame.Position = UDim2.new(0.5, -130, 0.5, -140)
+MainFrame.Size = UDim2.fromOffset(260, 300)
+MainFrame.Position = UDim2.new(0.5, -130, 0.5, -150)
 MainFrame.BackgroundColor3 = Theme.Bg
 MainFrame.BorderSizePixel = 0; MainFrame.ClipsDescendants = true; MainFrame.ZIndex = 10
 Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 12)
@@ -298,7 +314,6 @@ local function addToggle(text, default, cb)
     end)
 end
 
--- Các mục trong menu
 addSection("Tự động hoàn thành")
 addToggle("Tự động Teleport Checkpoint", false, function(v)
     State.AutoTeleport = v
@@ -312,21 +327,22 @@ addButton("⚡ Teleport đến Checkpoint hiện tại", function()
     teleportToCheckpoint(State.CurrentCheckpoint)
 end, Theme.Accent)
 
-addToggle("Tự động gửi eventCompleted", false, function(v)
+addToggle("Tự động gửi sự kiện hoàn thành", false, function(v)
     State.AutoComplete = v
     if v then
-        addLog("[*] Bắt đầu gửi eventCompleted...")
+        scanForRemotes()
+        addLog("[*] Bắt đầu dò và gửi sự kiện hoàn thành...")
     end
 end)
 
-addButton("🏁 Gửi eventCompleted ngay", function()
-    fireCompletionEvent()
+addButton("🏁 Gửi sự kiện hoàn thành ngay", function()
+    scanForRemotes()
+    fireCompletionEvents()
 end, Theme.Success)
 
 addSection("Cài đặt")
 addToggle("Anti-AFK (Chống treo máy)", true, function(v) State.AntiAFK = v end)
 
--- Log
 local LogLabel = Instance.new("TextLabel", Content)
 LogLabel.Size = UDim2.new(1, 0, 0, 80); LogLabel.BackgroundColor3 = Theme.Card
 LogLabel.TextColor3 = Theme.Sub; LogLabel.TextSize = 9; LogLabel.Font = Enum.Font.Gotham
@@ -342,14 +358,12 @@ local function refreshLog()
     LogLabel.Text = text
 end
 
--- Vòng lặp cập nhật log
 task.spawn(function()
     while task.wait(0.5) do
         refreshLog()
     end
 end)
 
--- Đóng/mở
 local isOpen = true
 local function setOpen(v)
     isOpen = v
@@ -378,6 +392,6 @@ end)
 CloseX.MouseButton1Click:Connect(function() setOpen(false) end)
 
 setOpen(true)
-addLog("[✓] Đã tải Obby Auto v1.0")
+addLog("[✓] Đã tải Obby Auto v2.0 (Tự dò Remote)")
 refreshLog()
-print("[Obby Free Rewards] Script đã tải! Bấm nút '☰ OBBY AUTO' để mở/đóng menu.")
+print("[Obby Free Rewards v2.0] Đã tải! Tự động dò Remote và Teleport Checkpoint.")
