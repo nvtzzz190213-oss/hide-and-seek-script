@@ -1,9 +1,9 @@
--- [[ OBBY FREE REWARDS - TỰ ĐỘNG DÒ REMOTE & TELEPORT CHECKPOINT ]]
--- Tương thích: Delta Executor (Mobile + PC) | Tiếng Việt
+-- [[ OBBY FREE REWARDS v3.0 - AUTO DETECT REMOTE & TELEPORT ]]
+-- Tự động dò tìm RemoteEvent và thử gửi sự kiện hoàn thành
+-- Delta Executor (Mobile + PC) | Tiếng Việt
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
-local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local LocalPlayer = Players.LocalPlayer
@@ -46,16 +46,16 @@ local function addLog(msg)
     if #State.Logs > 15 then table.remove(State.Logs) end
 end
 
--- ===== 1. TỰ ĐỘNG DÒ REMOTE =====
+-- ===== 1. TỰ ĐỘNG DÒ REMOTE (KHÔNG PHỤ THUỘC TÊN) =====
 local function scanForRemotes()
     State.FoundRemotes = {}
     for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
         if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
-            local name = obj.Name:lower()
             -- Ưu tiên các remote có tên liên quan đến hoàn thành, obby, nhận thưởng
+            local name = obj.Name:lower()
             if name:find("complete") or name:find("obby") or name:find("finish")
             or name:find("reward") or name:find("claim") or name:find("win")
-            or name:find("end") then
+            or name:find("event") or name:find("game") then
                 table.insert(State.FoundRemotes, obj)
             end
         end
@@ -77,14 +77,12 @@ local function fireCompletionEvents()
         scanForRemotes()
     end
 
-    -- Các bộ tham số mẫu từ cộng đồng
+    -- Các bộ tham số mẫu từ cộng đồng (đã bao gồm cả dạng của ServerEvent_GameManager)
     local argSets = {
-        {17, "complete the obby", 22, 100, true},
-        {17, "complete the obby", 22, 100},
-        {1, "complete"},
-        {},
-        {true},
-        {1}
+        {17, "complete the obby", 22, 100, true}, -- Dạng cũ
+        {27, "1"}, {27, "2"}, {27, "3"}, {27, "4"}, {27, "5"}, {27, "6"},
+        {27, "7"}, {27, "8"}, {27, "9"}, {27, "10"}, {27, "11"}, {27, "12"}, -- Dạng ServerEvent_GameManager
+        {1, "complete"}, {}, {true}, {1}
     }
 
     for _, remote in ipairs(State.FoundRemotes) do
@@ -98,7 +96,7 @@ local function fireCompletionEvents()
             end)
         end
     end
-    addLog("[✓] Đã thử gửi sự kiện hoàn thành qua " .. #State.FoundRemotes .. " remote")
+    addLog("[✓] Đã thử gửi qua " .. #State.FoundRemotes .. " remote")
 end
 
 -- ===== 3. TELEPORT CHECKPOINT =====
@@ -110,7 +108,6 @@ local function teleportToCheckpoint(index)
     end
     local model = checkpoints:FindFirstChild(tostring(index))
     if not model then
-        -- Thử tìm theo tên khác
         for _, obj in ipairs(checkpoints:GetChildren()) do
             if obj.Name:find(tostring(index)) then
                 model = obj
@@ -251,7 +248,7 @@ makeDraggable(MainFrame, Header)
 
 local HTitle = Instance.new("TextLabel", Header)
 HTitle.BackgroundTransparency = 1; HTitle.Position = UDim2.new(0, 10, 0, 0)
-HTitle.Size = UDim2.new(1, -42, 1, 0); HTitle.Text = "OBBY FREE REWARDS"
+HTitle.Size = UDim2.new(1, -42, 1, 0); HTitle.Text = "OBBY FREE REWARDS v3"
 HTitle.TextColor3 = Theme.Text; HTitle.Font = Enum.Font.GothamBold; HTitle.TextSize = 11
 HTitle.TextXAlignment = Enum.TextXAlignment.Left
 
@@ -392,6 +389,6 @@ end)
 CloseX.MouseButton1Click:Connect(function() setOpen(false) end)
 
 setOpen(true)
-addLog("[✓] Đã tải Obby Auto v2.0 (Tự dò Remote)")
+addLog("[✓] Đã tải Obby Auto v3.0 (Tự dò Remote)")
 refreshLog()
-print("[Obby Free Rewards v2.0] Đã tải! Tự động dò Remote và Teleport Checkpoint.")
+print("[Obby Free Rewards v3.0] Đã tải! Tự động dò Remote và Teleport Checkpoint.")
