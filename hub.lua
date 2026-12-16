@@ -1,7 +1,6 @@
 --[[
-    HIDE AND SEEK EXTREME v11.4 ULTRA LIGHT
-    Fix nút đóng/mở bị che & không kéo/bấm được trên Mobile
-    Noclip cache | Async Coin Scan | Light UI
+    HIDE AND SEEK EXTREME v11.5 ULTRA LIGHT
+    Fix đóng/mở menu Mobile | Fix ESP Xu nhầm vật | Noclip cache | Async Coin Scan
 ]]
 
 local Players = game:GetService("Players")
@@ -67,6 +66,9 @@ local toggleCallbacks = {}
 local fullbrightOriginal
 local pingStat = nil
 
+-- Forward declare để restoreCharacter gọi được
+local stopFly
+
 local function char() return LP.Character end
 local function hum() local c = char(); return c and c:FindFirstChildOfClass("Humanoid") end
 local function hrp() local c = char(); return c and c:FindFirstChild("HumanoidRootPart") end
@@ -115,20 +117,81 @@ local function isSeeker(p)
 end
 
 --==================================================
--- COIN SCANNER BẤT ĐỒNG BỘ
+-- COIN FILTER CHẶT (KHÔNG NHẦM CỬA/BẢNG/BUTTON)
 --==================================================
+local COIN_EXCLUDE = {
+    "door","gate","wall","floor","spawn","button","lever","sign","board",
+    "npc","shop","stand","gui","ui","hatch","portal","badge","trap",
+    "ladder","slide","platform","checkpoint","teleport","zone","kill","lava","cửa"
+}
+
+local function containsAny(str, list)
+    for _, kw in ipairs(list) do
+        if str:find(kw, 1, true) then return true end
+    end
+    return false
+end
+
 local function isCoinPart(obj)
     if not obj:IsA("BasePart") then return false end
     if obj.Transparency >= 1 then return false end
     local c = char()
     if c and obj:IsDescendantOf(c) then return false end
+
+    -- Chỉ nhận part nhỏ (xu/credit), loại tường, sàn, cửa lớn
+    local sz = obj.Size
+    local maxDim = math.max(sz.X, sz.Y, sz.Z)
+    local minDim = math.min(sz.X, sz.Y, sz.Z)
+    if maxDim > 8 or minDim < 0.15 then return false end
+
     local n = obj.Name:lower()
-    local keywords = {"credit", "coin", "cash", "money", "gem", "token", "reward", "pickup"}
-    for _, kw in ipairs(keywords) do
-        if n == kw or n:find(kw, 1, true) then return true end
+    if containsAny(n, COIN_EXCLUDE) then return false end
+
+    -- Tên chính xác hoặc chứa từ khóa tiền tệ
+    if n == "credit" or n == "credits" or n == "coin" or n == "coins"
+    or n == "cr" or n == "cash" or n == "money" or n == "gem"
+    or n == "token" or n == "creditpart" or n == "coinpart" then
+        return true
     end
-    if n == "cr" or n:find("_cr") or n:find("cr_") or n:find("credit") then return true end
-    if obj:FindFirstChildOfClass("ProximityPrompt") or obj:FindFirstChildOfClass("ClickDetector") then return true end
+
+    if n:find("credit", 1, true) or n:find("coin", 1, true)
+    or n:find("cash", 1, true) or n:find("money", 1, true)
+    or n:find("gem", 1, true) or n:find("token", 1, true) then
+        if not n:find("board", 1, true) and not n:find("gui", 1, true)
+        and not n:find("shop", 1, true) then
+            return true
+        end
+    end
+    if n:find("_cr", 1, true) or n:find("cr_", 1, true) then return true end
+
+    -- Chỉ xét ProximityPrompt nếu hành động ghi rõ Credit/Coin/Nhặt
+    local prompt = obj:FindFirstChildOfClass("ProximityPrompt")
+    if prompt then
+        local txt = (prompt.ActionText .. " " .. prompt.ObjectText):lower()
+        if txt:find("credit") or txt:find("coin") or txt:find("nhặt")
+        or txt:find("collect") or txt:find("xu") then
+            return true
+        end
+    end
+
+    -- Kiểm tra thư mục cha có tên Credit/Coin/Pickup (tối đa 2 cấp)
+    local p1 = obj.Parent
+    if p1 and p1 ~= Workspace then
+        local pn = p1.Name:lower()
+        if (pn:find("credit") or pn:find("coin") or pn:find("pickup"))
+        and not containsAny(pn, COIN_EXCLUDE) then
+            return true
+        end
+        local p2 = p1.Parent
+        if p2 and p2 ~= Workspace then
+            local p2n = p2.Name:lower()
+            if (p2n:find("credit") or p2n:find("coin"))
+            and not containsAny(p2n, COIN_EXCLUDE) then
+                return true
+            end
+        end
+    end
+
     return false
 end
 
@@ -146,12 +209,14 @@ local function scanCoinsAsync(force)
             for _, obj in ipairs(Workspace:GetDescendants()) do
                 count += 1
                 if count % 400 == 0 then task.wait() end
-                if isCoinPart(obj) then table.insert(list, obj) end
+                if isCoinPart(obj) then
+                    table.insert(list, obj)
+                end
             end
         end)
         if ok then
             coinsCache = list
-            log("Đã tìm thấy " .. #coinsCache .. " xu")
+            log("Tìm thấy " .. #coinsCache .. " xu hợp lệ")
         else
             warn("[HSE] scanCoins:", err)
         end
@@ -161,6 +226,7 @@ end
 
 local function collectCoin(coin)
     if not coin or not coin.Parent then return end
+    if not isCoinPart(coin) then return end
     local prompt = coin:FindFirstChildOfClass("ProximityPrompt")
     if prompt then
         pcall(function()
@@ -191,7 +257,7 @@ local function teleportAllCoins(maxCount)
     if not root then return 0 end
     local count = 0
     for _, coin in ipairs(coinsCache) do
-        if coin and coin.Parent and coin.Transparency < 1 then
+        if coin and coin.Parent and coin.Transparency < 1 and isCoinPart(coin) then
             collectCoin(coin)
             count += 1
             task.wait(0.08)
@@ -202,7 +268,7 @@ local function teleportAllCoins(maxCount)
 end
 
 --==================================================
--- ESP
+-- ESP NGƯỜI CHƠI + XU
 --==================================================
 local function removeESP(p)
     local e = espCache[p]
@@ -236,7 +302,7 @@ local function updateCoinESP()
     local myPos = myRoot and myRoot.Position
 
     for obj, e in pairs(coinESPCache) do
-        if not obj or not obj.Parent or obj.Transparency >= 1 then
+        if not obj or not obj.Parent or obj.Transparency >= 1 or not isCoinPart(obj) then
             if e.Highlight then e.Highlight:Destroy() end
             if e.Billboard then e.Billboard:Destroy() end
             coinESPCache[obj] = nil
@@ -244,7 +310,7 @@ local function updateCoinESP()
     end
 
     for _, coin in ipairs(coinsCache) do
-        if coin and coin.Parent and coin.Transparency < 1 then
+        if coin and coin.Parent and coin.Transparency < 1 and isCoinPart(coin) then
             if not coinESPCache[coin] then
                 local hl = Instance.new("Highlight")
                 hl.Adornee = coin
@@ -356,7 +422,6 @@ Players.PlayerRemoving:Connect(removeESP)
 local function applyCharMods()
     local c = char()
     if not c then return end
-
     if next(charParts) == nil then refreshCharCache() end
 
     for part in pairs(charParts) do
@@ -396,6 +461,16 @@ local function applyCharMods()
         end
     end
 end
+
+-- Ép Noclip bằng cache mỗi frame vật lý (nhẹ, không GetDescendants)
+RunService.Stepped:Connect(function()
+    if not S.Noclip then return end
+    for part in pairs(charParts) do
+        if part and part.Parent and part.CanCollide then
+            part.CanCollide = false
+        end
+    end
+end)
 
 local function restoreCharacter()
     stopFly()
@@ -439,7 +514,7 @@ end
 --==================================================
 -- FLY
 --==================================================
-local function stopFly()
+stopFly = function()
     S.Fly = false
     S.FlyUp = false
     S.FlyDown = false
@@ -687,9 +762,8 @@ local function stroke(obj, color, thickness)
 end
 
 --==================================================
--- DRAG & CLICK SYSTEM CHO MOBILE (TÁCH RIÊNG)
+-- DRAG SYSTEM (WINDOW / FLYPANEL)
 --==================================================
--- Kéo thả cho Window/TopBar/FlyPanel
 local dragState = nil
 
 local function makeDraggable(frame, handle)
@@ -697,7 +771,6 @@ local function makeDraggable(frame, handle)
     handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
-            -- Không kéo nếu bấm vào nút con
             if input.Target and input.Target ~= handle then
                 if input.Target:IsA("TextButton")
                 or input.Target:IsA("ImageButton")
@@ -734,13 +807,28 @@ UserInputService.InputEnded:Connect(function(input)
 end)
 
 --==================================================
--- NÚT ĐÓNG/MỞ HÌNH CHỮ NHẬT NGANG (ĐẶT THẤP HƠN TOPBAR)
+-- MAIN WINDOW (khai báo trước để nút toggle dùng)
+--==================================================
+local Window = Instance.new("Frame")
+Window.Name = "MainWindow"
+Window.Size = UDim2.fromOffset(520, 280)
+Window.Position = UDim2.new(0.5, -260, 0.5, -140)
+Window.BackgroundColor3 = C.Bg
+Window.BorderSizePixel = 0
+Window.ClipsDescendants = true
+Window.Active = true
+Window.ZIndex = 10
+Window.Parent = GUI
+corner(Window, 10)
+stroke(Window, C.Border, 1.5)
+
+--==================================================
+-- NÚT ĐÓNG/MỞ (CHẠM & KÉO TÁCH RÕ - FIX MOBILE)
 --==================================================
 local ToggleBar = Instance.new("TextButton")
 ToggleBar.Name = "ToggleMenuBar"
-ToggleBar.Size = UDim2.fromOffset(124, 34)
--- Đặt ở Y = 62 để tránh bị thanh Roblox/Delta ở góc trên trái che mất
-ToggleBar.Position = UDim2.new(0, 10, 0, 62)
+ToggleBar.Size = UDim2.fromOffset(130, 34)
+ToggleBar.Position = UDim2.new(0, 10, 0, 62) -- tránh cụm nút Roblox/Delta
 ToggleBar.BackgroundColor3 = C.White
 ToggleBar.Text = "☰ HIDE & SEEK"
 ToggleBar.TextColor3 = C.TextDark
@@ -753,7 +841,18 @@ ToggleBar.Parent = GUI
 corner(ToggleBar, 7)
 stroke(ToggleBar, C.Teal, 1.5)
 
--- Kéo ToggleBar
+local lastToggleTime = 0
+local function toggleMenu()
+    if os.clock() - lastToggleTime < 0.25 then return end
+    lastToggleTime = os.clock()
+
+    uiOpen = not uiOpen
+    Window.Visible = uiOpen
+    ToggleBar.Text = uiOpen and "☰ HIDE & SEEK" or "☰ MỞ MENU"
+    ToggleBar.BackgroundColor3 = uiOpen and C.White or C.TealLight
+    ToggleBar.TextColor3 = uiOpen and C.TextDark or C.Teal
+end
+
 local tbDrag = nil
 local tbMoved = false
 
@@ -773,7 +872,7 @@ UserInputService.InputChanged:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseMovement
     or input.UserInputType == Enum.UserInputType.Touch then
         local delta = input.Position - tbDrag.startInput
-        if delta.Magnitude > 6 then
+        if delta.Magnitude > 14 then
             tbMoved = true
         end
         if tbMoved then
@@ -785,40 +884,25 @@ UserInputService.InputChanged:Connect(function(input)
     end
 end)
 
+-- Xử lý chạm trực tiếp tại đây (không phụ thuộc MouseButton1Click)
 UserInputService.InputEnded:Connect(function(input)
     if tbDrag and (input.UserInputType == Enum.UserInputType.MouseButton1
     or input.UserInputType == Enum.UserInputType.Touch) then
+        local wasMoved = tbMoved
         tbDrag = nil
-    end
-end)
-
--- Bấm để mở/đóng: dùng MouseButton1Click tách biệt
-ToggleBar.MouseButton1Click:Connect(function()
-    if tbMoved then
         tbMoved = false
-        return
+        if not wasMoved then
+            toggleMenu()
+        end
     end
-    uiOpen = not uiOpen
-    Window.Visible = uiOpen
-    ToggleBar.Text = uiOpen and "☰ HIDE & SEEK" or "☰ MỞ MENU"
 end)
 
---==================================================
--- MAIN WINDOW
---==================================================
-local Window = Instance.new("Frame")
-Window.Name = "MainWindow"
-Window.Size = UDim2.fromOffset(520, 280)
-Window.Position = UDim2.new(0.5, -260, 0.5, -140)
-Window.BackgroundColor3 = C.Bg
-Window.BorderSizePixel = 0
-Window.ClipsDescendants = true
-Window.Active = true
-Window.ZIndex = 10
-Window.Parent = GUI
-corner(Window, 10)
-stroke(Window, C.Border, 1.5)
+-- Dự phòng chuột PC
+ToggleBar.MouseButton1Click:Connect(function()
+    toggleMenu()
+end)
 
+-- TOP BAR
 local Top = Instance.new("Frame")
 Top.Size = UDim2.new(1, 0, 0, 30)
 Top.BackgroundColor3 = C.White
@@ -833,7 +917,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1, -65, 1, 0)
 Title.Position = UDim2.fromOffset(30, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "HIDE & SEEK EXTREME • v11.4"
+Title.Text = "HIDE & SEEK EXTREME • v11.5"
 Title.TextColor3 = C.TextDark
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 11
@@ -855,15 +939,22 @@ Power.BackgroundTransparency = 1
 Power.Text = "⏻"
 Power.TextColor3 = C.Red
 Power.TextSize = 16
-Power.Parent = Top
 Power.ZIndex = 13
+Power.Parent = Top
 
-Power.MouseButton1Click:Connect(function()
+local function closeMenu()
+    if os.clock() - lastToggleTime < 0.25 then return end
+    lastToggleTime = os.clock()
     uiOpen = false
     Window.Visible = false
     ToggleBar.Text = "☰ MỞ MENU"
-end)
+    ToggleBar.BackgroundColor3 = C.TealLight
+    ToggleBar.TextColor3 = C.Teal
+end
 
+Power.MouseButton1Click:Connect(closeMenu)
+
+-- SIDEBAR
 local Sidebar = Instance.new("ScrollingFrame")
 Sidebar.Position = UDim2.fromOffset(0, 30)
 Sidebar.Size = UDim2.fromOffset(86, 222)
@@ -1193,7 +1284,7 @@ local function renderTab(tab)
         info.TextWrapped = true
         info.Font = Enum.Font.Gotham
         info.TextSize = 9
-        info.Text = "ESP hiển thị người chơi và Xu/Credit. Quét xu chạy ngầm không gây lag."
+        info.Text = "ESP Xu chỉ nhận vật phẩm tên Credit/Coin kích thước nhỏ, bỏ qua cửa và bảng."
         info.Parent = Body
         corner(info, 5)
 
@@ -1210,7 +1301,7 @@ local function renderTab(tab)
         local g2 = grid()
         toggle(g2, "Infinite Jump", "InfiniteJump")
         toggle(g2, "Noclip (Xuyên tường)", "Noclip", function(v)
-            applyCharMods() -- áp dụng ngay lập tức
+            applyCharMods()
         end)
         toggle(g2, "Invisible cục bộ", "Invisible", function(v)
             applyCharMods()
@@ -1467,7 +1558,7 @@ local function getPing()
 end
 
 --==================================================
--- ANTI-AFK
+-- ANTI-AFK & INFINITE JUMP
 --==================================================
 pcall(function()
     LP.Idled:Connect(function()
@@ -1478,18 +1569,12 @@ pcall(function()
     end)
 end)
 
---==================================================
--- INFINITE JUMP
---==================================================
 UserInputService.JumpRequest:Connect(function()
     if not S.InfiniteJump or S.Fly then return end
     local h = hum()
     if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end
 end)
 
---==================================================
--- CHARACTER EVENTS
---==================================================
 LP.CharacterAdded:Connect(function()
     stopFly()
     task.wait(0.6)
@@ -1565,7 +1650,7 @@ RunService.Heartbeat:Connect(function()
             end
             local count = 0
             for _, coin in ipairs(coinsCache) do
-                if coin and coin.Parent and coin.Transparency < 1 then
+                if coin and coin.Parent and coin.Transparency < 1 and isCoinPart(coin) then
                     collectCoin(coin)
                     count += 1
                     task.wait(0.07)
@@ -1577,7 +1662,7 @@ RunService.Heartbeat:Connect(function()
 end)
 
 --==================================================
--- CLEANUP
+-- CLEANUP & INIT
 --==================================================
 GUI.Destroying:Connect(function()
     stopFly()
@@ -1586,9 +1671,6 @@ GUI.Destroying:Connect(function()
     restoreCharacter()
 end)
 
---==================================================
--- INITIALIZE
---==================================================
 setupAntiBan()
 refreshCharCache()
 renderTab("ESP")
@@ -1596,6 +1678,6 @@ renderTab("ESP")
 Window.Visible = true
 uiOpen = true
 ToggleBar.Text = "☰ HIDE & SEEK"
-log("v11.4 ULTRA LIGHT sẵn sàng")
+log("v11.5 ULTRA LIGHT sẵn sàng")
 
-print("[HSE] v11.4 ULTRA LIGHT loaded - nút đóng/mở đã đặt tránh thanh Roblox & kéo/bấm mượt.")
+print("[HSE] v11.5 loaded - Fix đóng/mở menu & lọc ESP Xu chính xác.")
