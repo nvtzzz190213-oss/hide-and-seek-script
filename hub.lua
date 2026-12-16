@@ -1,8 +1,7 @@
-
 --[[
-    HIDE AND SEEK EXTREME v11.0 FULL
+    HIDE AND SEEK EXTREME v11.1 FULL
     Light UI | Mobile + PC
-    ESP | Character | Fly | Teleport | Visual | Utility
+    ESP | ESP Xu | Character | Fly | Teleport Xu | Visual | Utility | Anti-Ban nhẹ
     Local client features only
 ]]
 
@@ -47,6 +46,7 @@ local S = {
     ESP = false,
     ESPDistance = true,
     ESPSeeker = false,
+    ESPCoin = false,       -- ESP Xu mới
 
     WalkEnabled = false,
     WalkSpeed = 28,
@@ -63,8 +63,14 @@ local S = {
     FlyUp = false,
     FlyDown = false,
 
+    AutoCoin = false,      -- Tự động nhặt xu mới
+
     AntiAFK = false,
     AntiVoid = false,
+    AntiKick = true,       -- Anti-Ban nhẹ
+    AntiRemoteBan = true,
+    AntiDisconnect = true,
+    AntiDetection = true,
 
     Fullbright = false,
 
@@ -76,16 +82,21 @@ local S = {
 }
 
 local espCache = {}
+local coinESPCache = {}
+local coinsCache = {}
+local lastCoinScan = 0
+
 local originalCollision = {}
 local originalTransparency = {}
 local savedCFrame = nil
+local allowTPUntil = 0
+
 local flyVelocity, flyGyro
 local flyPanel
 local uiOpen = true
 local currentTab = "ESP"
 local sideButtons = {}
 local toggleCallbacks = {}
-local connections = {}
 local fullbrightOriginal
 
 local function char()
@@ -100,6 +111,10 @@ end
 local function hrp()
     local c = char()
     return c and c:FindFirstChild("HumanoidRootPart")
+end
+
+local function markTP()
+    allowTPUntil = os.clock() + 0.45
 end
 
 local function log(msg)
@@ -146,97 +161,253 @@ local function isSeeker(p)
 end
 
 --==================================================
--- ESP
+-- COIN / CREDIT SCANNER
+--==================================================
+local function isCoinPart(obj)
+    if not obj:IsA("BasePart") then return false end
+    if obj.Transparency >= 1 then return false end
+    local c = char()
+    if c and obj:IsDescendantOf(c) then return false end
+
+    local n = obj.Name:lower()
+    local keywords = {
+        "credit", "coin", "cash", "money", "gem", "token", "reward", "pickup"
+    }
+    for _, kw in ipairs(keywords) do
+        if n == kw or n:find(kw, 1, true) then
+            return true
+        end
+    end
+    if n == "cr" or n:find("_cr") or n:find("cr_") or n:find("credit") then
+        return true
+    end
+    if obj:FindFirstChildOfClass("ProximityPrompt") or obj:FindFirstChildOfClass("ClickDetector") then
+        return true
+    end
+    return false
+end
+
+local function scanCoins(force)
+    local now = os.clock()
+    if not force and now - lastCoinScan < 2.5 then return end
+    lastCoinScan = now
+
+    local list = {}
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if isCoinPart(obj) then
+            table.insert(list, obj)
+        end
+    end
+    coinsCache = list
+end
+
+local function collectCoin(coin)
+    if not coin or not coin.Parent then return end
+
+    local prompt = coin:FindFirstChildOfClass("ProximityPrompt")
+    if prompt then
+        pcall(function()
+            prompt.HoldDuration = 0
+            prompt:InputHoldBegin()
+            prompt:InputHoldEnd()
+        end)
+    end
+
+    local cd = coin:FindFirstChildOfClass("ClickDetector")
+    if cd then
+        pcall(function()
+            if fireclickdetector then
+                fireclickdetector(cd)
+            end
+        end)
+    end
+
+    local root = hrp()
+    if root then
+        markTP()
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.CFrame = CFrame.new(coin.Position + Vector3.new(0, 2.2, 0))
+    end
+end
+
+local function teleportAllCoins(maxCount)
+    scanCoins(true)
+    local root = hrp()
+    if not root then return 0 end
+    local count = 0
+    for _, coin in ipairs(coinsCache) do
+        if coin and coin.Parent and coin.Transparency < 1 then
+            collectCoin(coin)
+            count += 1
+            task.wait(0.08)
+            if maxCount and count >= maxCount then break end
+        end
+    end
+    return count
+end
+
+--==================================================
+-- ESP (NGƯỜI CHƠI + XU)
 --==================================================
 local function removeESP(p)
     local e = espCache[p]
     if not e then return end
-
     if e.Highlight then e.Highlight:Destroy() end
     if e.Billboard then e.Billboard:Destroy() end
-
     espCache[p] = nil
+end
+
+local function clearCoinESP()
+    for obj, e in pairs(coinESPCache) do
+        if e.Highlight then e.Highlight:Destroy() end
+        if e.Billboard then e.Billboard:Destroy() end
+    end
+    table.clear(coinESPCache)
 end
 
 local function clearESP()
     for p in pairs(espCache) do
         removeESP(p)
     end
+    clearCoinESP()
+end
+
+local function updateCoinESP()
+    if not S.ESPCoin then
+        if next(coinESPCache) then clearCoinESP() end
+        return
+    end
+
+    scanCoins(false)
+    local myRoot = hrp()
+    local myPos = myRoot and myRoot.Position
+
+    for obj, e in pairs(coinESPCache) do
+        if not obj or not obj.Parent or obj.Transparency >= 1 then
+            if e.Highlight then e.Highlight:Destroy() end
+            if e.Billboard then e.Billboard:Destroy() end
+            coinESPCache[obj] = nil
+        end
+    end
+
+    for _, coin in ipairs(coinsCache) do
+        if coin and coin.Parent and coin.Transparency < 1 then
+            if not coinESPCache[coin] then
+                local hl = Instance.new("Highlight")
+                hl.Adornee = coin
+                hl.FillColor = C.Gold
+                hl.OutlineColor = Color3.new(1,1,1)
+                hl.FillTransparency = 0.45
+                hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                hl.Parent = coin
+
+                local bb = Instance.new("BillboardGui")
+                bb.Adornee = coin
+                bb.Size = UDim2.fromOffset(100, 22)
+                bb.StudsOffset = Vector3.new(0, 1.8, 0)
+                bb.AlwaysOnTop = true
+                bb.MaxDistance = 350
+                bb.Parent = coin
+
+                local lbl = Instance.new("TextLabel")
+                lbl.Size = UDim2.fromScale(1,1)
+                lbl.BackgroundTransparency = 1
+                lbl.Font = Enum.Font.GothamBold
+                lbl.TextSize = 11
+                lbl.TextStrokeTransparency = 0.2
+                lbl.TextStrokeColor3 = Color3.new(0,0,0)
+                lbl.TextColor3 = C.Gold
+                lbl.Text = "Xu"
+                lbl.Parent = bb
+
+                coinESPCache[coin] = {Highlight = hl, Billboard = bb, Label = lbl}
+            end
+            if myPos and coinESPCache[coin] then
+                local dist = (coin.Position - myPos).Magnitude
+                coinESPCache[coin].Label.Text = S.ESPDistance
+                    and ("Xu ["..math.floor(dist).."m]")
+                    or "Xu"
+            end
+        end
+    end
 end
 
 local function updateESP()
     if not S.ESP then
-        clearESP()
-        return
-    end
+        if next(espCache) then
+            for p in pairs(espCache) do removeESP(p) end
+        end
+    else
+        local myRoot = hrp()
+        if myRoot then
+            for _,p in ipairs(Players:GetPlayers()) do
+                if p ~= LP then
+                    local c = p.Character
+                    local root = c and c:FindFirstChild("HumanoidRootPart")
+                    local seeker = isSeeker(p)
 
-    local myRoot = hrp()
-    if not myRoot then return end
+                    if root and (not S.ESPSeeker or seeker) then
+                        local e = espCache[p]
+                        local color = seeker
+                            and Color3.fromRGB(255,130,0)
+                            or Color3.fromRGB(255,55,55)
 
-    for _,p in ipairs(Players:GetPlayers()) do
-        if p ~= LP then
-            local c = p.Character
-            local root = c and c:FindFirstChild("HumanoidRootPart")
-            local seeker = isSeeker(p)
+                        if not e or e.Character ~= c then
+                            removeESP(p)
 
-            if root and (not S.ESPSeeker or seeker) then
-                local e = espCache[p]
-                local color = seeker
-                    and Color3.fromRGB(255,130,0)
-                    or Color3.fromRGB(255,55,55)
+                            local hl = Instance.new("Highlight")
+                            hl.Name = "HSE_Highlight"
+                            hl.Adornee = c
+                            hl.FillColor = color
+                            hl.OutlineColor = Color3.new(1,1,1)
+                            hl.FillTransparency = 0.55
+                            hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+                            hl.Parent = c
 
-                if not e or e.Character ~= c then
-                    removeESP(p)
+                            local bb = Instance.new("BillboardGui")
+                            bb.Name = "HSE_Name"
+                            bb.Adornee = root
+                            bb.Size = UDim2.fromOffset(150,25)
+                            bb.StudsOffset = Vector3.new(0,3.2,0)
+                            bb.AlwaysOnTop = true
+                            bb.MaxDistance = 500
+                            bb.Parent = c
 
-                    local hl = Instance.new("Highlight")
-                    hl.Name = "HSE_Highlight"
-                    hl.Adornee = c
-                    hl.FillColor = color
-                    hl.OutlineColor = Color3.new(1,1,1)
-                    hl.FillTransparency = 0.55
-                    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                    hl.Parent = c
+                            local txt = Instance.new("TextLabel")
+                            txt.Size = UDim2.fromScale(1,1)
+                            txt.BackgroundTransparency = 1
+                            txt.Font = Enum.Font.GothamBold
+                            txt.TextSize = 12
+                            txt.TextStrokeTransparency = 0.2
+                            txt.TextStrokeColor3 = Color3.new(0,0,0)
+                            txt.TextColor3 = color
+                            txt.Parent = bb
 
-                    local bb = Instance.new("BillboardGui")
-                    bb.Name = "HSE_Name"
-                    bb.Adornee = root
-                    bb.Size = UDim2.fromOffset(150,25)
-                    bb.StudsOffset = Vector3.new(0,3.2,0)
-                    bb.AlwaysOnTop = true
-                    bb.MaxDistance = 500
-                    bb.Parent = c
+                            e = {
+                                Highlight = hl,
+                                Billboard = bb,
+                                Label = txt,
+                                Character = c
+                            }
+                            espCache[p] = e
+                        end
 
-                    local txt = Instance.new("TextLabel")
-                    txt.Size = UDim2.fromScale(1,1)
-                    txt.BackgroundTransparency = 1
-                    txt.Font = Enum.Font.GothamBold
-                    txt.TextSize = 12
-                    txt.TextStrokeTransparency = 0.2
-                    txt.TextStrokeColor3 = Color3.new(0,0,0)
-                    txt.TextColor3 = color
-                    txt.Parent = bb
+                        local dist = (root.Position-myRoot.Position).Magnitude
+                        local prefix = seeker and "[SEEKER] " or ""
 
-                    e = {
-                        Highlight = hl,
-                        Billboard = bb,
-                        Label = txt,
-                        Character = c
-                    }
-                    espCache[p] = e
+                        e.Label.Text = prefix..p.DisplayName
+                        if S.ESPDistance then
+                            e.Label.Text ..= " ["..math.floor(dist).."m]"
+                        end
+                    else
+                        removeESP(p)
+                    end
                 end
-
-                local dist = (root.Position-myRoot.Position).Magnitude
-                local prefix = seeker and "[SEEKER] " or ""
-
-                e.Label.Text = prefix..p.DisplayName
-                if S.ESPDistance then
-                    e.Label.Text ..= " ["..math.floor(dist).."m]"
-                end
-            else
-                removeESP(p)
             end
         end
     end
+
+    updateCoinESP()
 end
 
 Players.PlayerRemoving:Connect(removeESP)
@@ -298,6 +469,7 @@ local function restoreCharacter()
                     p.LocalTransparencyModifier =
                         originalTransparency[p]
                 end
+                p.Anchored = false
             end
         end
     end
@@ -309,6 +481,7 @@ local function restoreCharacter()
     if h then
         h.WalkSpeed = 16
         h.JumpPower = 50
+        h.PlatformStand = false
     end
 
     log("Đã khôi phục nhân vật")
@@ -492,6 +665,7 @@ local function teleportTo(p)
         and p.Character:FindFirstChild("HumanoidRootPart")
 
     if root and target then
+        markTP()
         root.CFrame = target.CFrame * CFrame.new(0,0,4)
         log("Đã dịch chuyển đến "..p.Name)
     else
@@ -511,10 +685,66 @@ local function returnPosition()
     local root = hrp()
 
     if root and savedCFrame then
+        markTP()
         root.CFrame = savedCFrame + Vector3.new(0,3,0)
         log("Đã quay về vị trí lưu")
     else
         log("Chưa có vị trí lưu")
+    end
+end
+
+--==================================================
+-- ANTI-BAN NHẸ
+--==================================================
+local function setupAntiBan()
+    if hookmetamethod and getnamecallmethod then
+        pcall(function()
+            local oldNamecall
+            oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+                local method = getnamecallmethod()
+
+                if method == "Kick" and S.AntiKick then
+                    S.BlockedCount += 1
+                    return
+                end
+
+                if (method == "FireServer" or method == "InvokeServer") and not checkcaller() then
+                    local ok, rname = pcall(function() return self.Name end)
+                    if ok and type(rname) == "string" and S.AntiRemoteBan then
+                        local low = rname:lower()
+                        if low:find("ban") or low:find("kick") or low:find("anticheat")
+                        or low:find("report") or low:find("detect") or low:find("exploit") then
+                            S.BlockedCount += 1
+                            return
+                        end
+                    end
+                end
+
+                return oldNamecall(self, ...)
+            end))
+        end)
+    end
+
+    pcall(function()
+        local net = game:GetService("NetworkClient")
+        local oldD = net.Disconnect
+        if oldD then
+            net.Disconnect = function(self, ...)
+                if S.AntiDisconnect then
+                    S.BlockedCount += 1
+                    return
+                end
+                return oldD(self, ...)
+            end
+        end
+    end)
+
+    if S.AntiDetection then
+        pcall(function()
+            if identifyexecutor then
+                identifyexecutor = function() return "Roblox" end
+            end
+        end)
     end
 end
 
@@ -566,48 +796,50 @@ local function stroke(obj,color,thickness)
 end
 
 --==================================================
--- DRAG SYSTEM
+-- DRAG SYSTEM (TỐI ƯU MOBILE)
 --==================================================
-local function draggable(frame,handle)
-    local dragging = false
-    local startInput, startPosition
+local activeDrag = nil
 
+local function draggable(frame, handle, onClick)
     handle.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
+            if input.Target and (input.Target:IsA("TextButton") or input.Target:IsA("TextBox")) and input.Target ~= handle then
+                return
+            end
+            local startPos = frame.Position
+            local startInput = input.Position
+            local moved = false
 
-            dragging = true
-            startInput = input.Position
-            startPosition = frame.Position
-        end
-    end)
+            activeDrag = { frame = frame, startPos = startPos, startInput = startInput, moved = false }
 
-    UserInputService.InputChanged:Connect(function(input)
-        if dragging and (
-            input.UserInputType == Enum.UserInputType.MouseMovement
-            or input.UserInputType == Enum.UserInputType.Touch
-        ) then
-            local delta = input.Position-startInput
-
-            frame.Position = UDim2.new(
-                startPosition.X.Scale,
-                startPosition.X.Offset+delta.X,
-                startPosition.Y.Scale,
-                startPosition.Y.Offset+delta.Y
-            )
-        end
-    end)
-
-    UserInputService.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1
-        or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = false
+            local conn
+            conn = input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.Change then
+                    local delta = input.Position - startInput
+                    if delta.Magnitude > 5 then
+                        moved = true
+                        activeDrag.moved = true
+                    end
+                    frame.Position = UDim2.new(
+                        startPos.X.Scale, startPos.X.Offset + delta.X,
+                        startPos.Y.Scale, startPos.Y.Offset + delta.Y
+                    )
+                elseif input.UserInputState == Enum.UserInputState.End
+                or input.UserInputState == Enum.UserInputState.Cancel then
+                    if conn then conn:Disconnect() end
+                    if onClick and not moved then
+                        pcall(onClick)
+                    end
+                    activeDrag = nil
+                end
+            end)
         end
     end)
 end
 
 --==================================================
--- TOGGLE BAR
+-- TOGGLE BAR (CHẠM MỞ/ĐÓNG, KÉO DI CHUYỂN)
 --==================================================
 local ToggleBar = Instance.new("TextButton")
 ToggleBar.Size = UDim2.fromOffset(112,30)
@@ -617,11 +849,11 @@ ToggleBar.Text = "☰ HIDE & SEEK"
 ToggleBar.TextColor3 = C.TextDark
 ToggleBar.Font = Enum.Font.GothamBold
 ToggleBar.TextSize = 11
+ToggleBar.AutoButtonColor = false
 ToggleBar.Parent = GUI
 corner(ToggleBar,7)
 stroke(ToggleBar,C.Teal,1.4)
 ToggleBar.ZIndex = 60
-draggable(ToggleBar,ToggleBar)
 
 --==================================================
 -- MAIN WINDOW
@@ -636,7 +868,6 @@ Window.ClipsDescendants = true
 Window.Parent = GUI
 corner(Window,10)
 stroke(Window,C.Border,1.5)
-draggable(Window,Window)
 
 -- TOP BAR
 local Top = Instance.new("Frame")
@@ -651,7 +882,7 @@ local Title = Instance.new("TextLabel")
 Title.Size = UDim2.new(1,-65,1,0)
 Title.Position = UDim2.fromOffset(30,0)
 Title.BackgroundTransparency = 1
-Title.Text = "HIDE & SEEK EXTREME • v11.0 FULL"
+Title.Text = "HIDE & SEEK EXTREME • v11.1 FULL"
 Title.TextColor3 = C.TextDark
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 11
@@ -988,29 +1219,31 @@ local function renderTab(tab)
     end
 
     if tab == "ESP" then
-        groupTitle("HIỂN THỊ NGƯỜI CHƠI")
+        groupTitle("HIỂN THỊ NGƯỜI CHƠI & XU")
 
         local g = grid()
         toggle(g,"ESP Highlight","ESP")
         toggle(g,"Khoảng cách","ESPDistance")
         toggle(g,"Chỉ hiện Seeker","ESPSeeker")
+        toggle(g,"ESP Xu / Credit","ESPCoin")
 
         groupTitle("THAO TÁC")
         local g2 = grid()
 
         action(g2,"Tắt toàn bộ ESP",function()
             S.ESP = false
+            S.ESPCoin = false
             clearESP()
-            if toggleCallbacks.ESP then
-                toggleCallbacks.ESP()
-            end
+            if toggleCallbacks.ESP then toggleCallbacks.ESP() end
+            if toggleCallbacks.ESPCoin then toggleCallbacks.ESPCoin() end
             log("Đã tắt ESP")
         end,C.Red)
 
         action(g2,"Quét cập nhật ESP",function()
             clearESP()
+            scanCoins(true)
             updateESP()
-            log("Đã cập nhật ESP")
+            log("Đã cập nhật ESP ("..#coinsCache.." xu)")
         end)
 
         groupTitle("CHÚ THÍCH")
@@ -1021,7 +1254,7 @@ local function renderTab(tab)
         info.TextWrapped = true
         info.Font = Enum.Font.Gotham
         info.TextSize = 9
-        info.Text = "ESP hiển thị người chơi trên máy của bạn. Nhận diện Seeker dựa vào Team hoặc tên đối tượng."
+        info.Text = "ESP hiển thị người chơi và Xu/Credit. Nhận diện Seeker dựa vào Team hoặc tên đối tượng."
         info.Parent = Body
         corner(info,5)
 
@@ -1060,9 +1293,7 @@ local function renderTab(tab)
 
         action(g,"Dừng bay khẩn cấp",function()
             stopFly()
-            if toggleCallbacks.Fly then
-                toggleCallbacks.Fly()
-            end
+            if toggleCallbacks.Fly then toggleCallbacks.Fly() end
         end,C.Red)
 
         speedChoices("TỐC ĐỘ BAY",{30,60,100,160},"FlySpeed")
@@ -1080,7 +1311,7 @@ local function renderTab(tab)
         corner(info,5)
 
     elseif tab == "DỊCH CHUYỂN" then
-        groupTitle("TELEPORT")
+        groupTitle("TELEPORT NGƯỜI CHƠI")
 
         local g = grid()
         action(g,"Tới người gần nhất",function()
@@ -1091,6 +1322,25 @@ local function renderTab(tab)
         action(g,"Tới Seeker gần nhất",function()
             local p = nearestSeeker()
             if p then teleportTo(p) else log("Không tìm thấy Seeker") end
+        end)
+
+        groupTitle("TELE NHẬN XU / CREDIT")
+        local gCoin = grid()
+
+        action(gCoin,"💰 Tele nhặt xu ngay",function()
+            task.spawn(function()
+                local n = teleportAllCoins(20)
+                log("Đã gom "..n.." xu")
+            end)
+        end,C.Gold)
+
+        toggle(gCoin,"Tự động nhặt xu","AutoCoin",function(v)
+            if v then
+                scanCoins(true)
+                log("Bật tự động nhặt xu")
+            else
+                log("Tắt tự động nhặt xu")
+            end
         end)
 
         groupTitle("VỊ TRÍ ĐÃ LƯU")
@@ -1109,9 +1359,7 @@ local function renderTab(tab)
             if S.Fullbright then
                 S.Fullbright = false
                 setFullbright(false)
-                if toggleCallbacks.Fullbright then
-                    toggleCallbacks.Fullbright()
-                end
+                if toggleCallbacks.Fullbright then toggleCallbacks.Fullbright() end
             end
         end)
 
@@ -1119,6 +1367,11 @@ local function renderTab(tab)
         local g2 = grid()
         toggle(g2,"Anti-AFK","AntiAFK")
         toggle(g2,"Anti-Void","AntiVoid")
+        toggle(g2,"Anti-Kick / Remote","AntiRemoteBan",function(v)
+            S.AntiKick = v
+            S.AntiRemoteBan = v
+            S.AntiDisconnect = v
+        end)
 
         groupTitle("MÀN HÌNH")
         local g3 = grid()
@@ -1132,11 +1385,13 @@ local function renderTab(tab)
 
         action(g,"TẮT TẤT CẢ",function()
             S.ESP = false
+            S.ESPCoin = false
             S.WalkEnabled = false
             S.JumpEnabled = false
             S.InfiniteJump = false
             S.Noclip = false
             S.Invisible = false
+            S.AutoCoin = false
             S.AntiAFK = false
             S.AntiVoid = false
 
@@ -1157,9 +1412,7 @@ local function renderTab(tab)
         action(g,"Khôi phục ánh sáng",function()
             if S.Fullbright then
                 setFullbright(false)
-                if toggleCallbacks.Fullbright then
-                    toggleCallbacks.Fullbright()
-                end
+                if toggleCallbacks.Fullbright then toggleCallbacks.Fullbright() end
             end
         end)
 
@@ -1227,7 +1480,7 @@ end
 --==================================================
 local function quickButton(text,callback)
     local b = Instance.new("TextButton")
-    b.Size = UDim2.fromOffset(75,20)
+    b.Size = UDim2.fromOffset(64,20)
     b.BackgroundColor3 = C.White
     b.Text = text
     b.TextColor3 = C.TextDark
@@ -1245,26 +1498,27 @@ quickButton("⚡ TELE",function()
     if p then teleportTo(p) end
 end)
 
+quickButton("💰 XU",function()
+    task.spawn(function()
+        local n = teleportAllCoins(20)
+        log("Đã gom "..n.." xu")
+    end)
+end)
+
 quickButton("🛡 FIX",restoreCharacter)
 
 quickButton("☀ SÁNG",function()
-    if S.Fullbright then
-        setFullbright(false)
-    else
-        setFullbright(true)
-    end
-
-    if toggleCallbacks.Fullbright then
-        toggleCallbacks.Fullbright()
-    end
+    S.Fullbright = not S.Fullbright
+    setFullbright(S.Fullbright)
+    if toggleCallbacks.Fullbright then toggleCallbacks.Fullbright() end
 end)
 
 quickButton("ESP OFF",function()
     S.ESP = false
+    S.ESPCoin = false
     clearESP()
-    if toggleCallbacks.ESP then
-        toggleCallbacks.ESP()
-    end
+    if toggleCallbacks.ESP then toggleCallbacks.ESP() end
+    if toggleCallbacks.ESPCoin then toggleCallbacks.ESPCoin() end
 end)
 
 --==================================================
@@ -1375,34 +1629,56 @@ end)
 -- MAIN UPDATE LOOP
 --==================================================
 local lastUpdate = 0
+local lastCoinAuto = 0
 
 RunService.Heartbeat:Connect(function()
-    if os.clock()-lastUpdate < 0.15 then return end
-    lastUpdate = os.clock()
+    local now = os.clock()
 
-    updateESP()
-    updateCharacter()
+    if now - lastUpdate >= 0.15 then
+        lastUpdate = now
 
-    local root = hrp()
+        updateESP()
+        updateCharacter()
 
-    if root and S.AntiVoid then
-        if root.Position.Y < -60 and savedCFrame then
-            root.CFrame = savedCFrame + Vector3.new(0,3,0)
-            root.AssemblyLinearVelocity = Vector3.zero
-            log("Anti-Void: Đã trở về vị trí lưu")
+        local root = hrp()
+
+        if root and S.AntiVoid then
+            if root.Position.Y < -60 and savedCFrame then
+                markTP()
+                root.CFrame = savedCFrame + Vector3.new(0,3,0)
+                root.AssemblyLinearVelocity = Vector3.zero
+                log("Anti-Void: Đã trở về vị trí lưu")
+            end
+        end
+
+        local f = S.FPS and ("FPS: "..fpsValue) or ""
+        local p = S.Ping and ("PING: "..getPing().."ms") or ""
+
+        HUDText.Text = f.."\n"..p
+
+        HUD.Visible = S.FPS or S.Ping
+
+        local logLabel = Body:FindFirstChild("LogLabel")
+        if logLabel then
+            logLabel.Text = table.concat(S.Logs,"\n")
         end
     end
 
-    local f = S.FPS and ("FPS: "..fpsValue) or ""
-    local p = S.Ping and ("PING: "..getPing().."ms") or ""
-
-    HUDText.Text = f.."\n"..p
-
-    HUD.Visible = S.FPS or S.Ping
-
-    local logLabel = Body:FindFirstChild("LogLabel")
-    if logLabel then
-        logLabel.Text = table.concat(S.Logs,"\n")
+    -- Vòng lặp tự động nhặt xu (0.6s/lần)
+    if S.AutoCoin and now - lastCoinAuto >= 0.6 then
+        lastCoinAuto = now
+        task.spawn(function()
+            scanCoins(false)
+            local count = 0
+            for _, coin in ipairs(coinsCache) do
+                if coin and coin.Parent and coin.Transparency < 1 then
+                    collectCoin(coin)
+                    count += 1
+                    task.wait(0.06)
+                    if count >= 3 then break end
+                end
+            end
+        end)
     end
 end)
 
@@ -1419,7 +1695,8 @@ Power.MouseButton1Click:Connect(function()
     setOpen(false)
 end)
 
-ToggleBar.MouseButton1Click:Connect(function()
+-- Nút ToggleBar: chạm để mở/đóng, kéo để di chuyển
+draggable(ToggleBar, ToggleBar, function()
     setOpen(not uiOpen)
 end)
 
@@ -1440,12 +1717,13 @@ end)
 --==================================================
 -- INITIALIZE
 --==================================================
+setupAntiBan()
+scanCoins(true)
 renderTab("ESP")
 setOpen(true)
-log("HIDE & SEEK EXTREME v11.0 FULL READY")
+log("HIDE & SEEK EXTREME v11.1 FULL READY ("..#coinsCache.." xu)")
 
 print("====================================")
-print("[HSE] HIDE & SEEK EXTREME v11.0")
-print("[HSE] Light UI Loaded Successfully")
-print("[HSE] Mobile + PC")
+print("[HSE] HIDE & SEEK EXTREME v11.1 FULL")
+print("[HSE] Đã thêm Tele nhận xu + ESP Xu + Fix kéo thả ToggleBar")
 print("====================================")
