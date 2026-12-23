@@ -1,7 +1,7 @@
 --[[
-    MOUSE HIDE & SEEK HUB v1.3 CLEAN + ANTI-BAN
-    Tương thích: Delta Executor (Mobile + PC) | Tiếng Việt
-    Tối ưu: Safe unload | Role cache | Rescue All | Anti-Kick/Remote/Disconnect/Detection
+    MOUSE HIDE & SEEK HUB v1.3.1 FIXED
+    Sửa lỗi không hiện menu trên Delta Executor
+    Light UI | Role Cache | Rescue All | Anti-Ban an toàn (không treo Executor)
 ]]
 
 local Players = game:GetService("Players")
@@ -19,13 +19,14 @@ local PG = LP:WaitForChild("PlayerGui")
 
 local GUI_NAME = "MouseHideSeekGui"
 local ALERT_NAME = "MHS_Alert"
-local CONFIG_FILE = "mhs_hub_v13_config.json"
+local CONFIG_FILE = "mhs_hub_v131_config.json"
 
--- Gỡ bản cũ nếu chạy lại
-local env = (getgenv and getgenv()) or _G
-if type(env.MHS_Unload) == "function" then
-    pcall(env.MHS_Unload)
-end
+-- Gỡ bản cũ nếu chạy lại (an toàn, không đụng getgenv)
+pcall(function()
+    if type(_G.MHS_Unload) == "function" then
+        _G.MHS_Unload()
+    end
+end)
 local oldGui = PG:FindFirstChild(GUI_NAME)
 if oldGui then oldGui:Destroy() end
 local oldAlert = PG:FindFirstChild(ALERT_NAME)
@@ -67,8 +68,7 @@ local S = {
 
     -- Utility & Anti-Ban
     AntiAFK = true, AntiVoid = true, VoidY = -60,
-    AntiKick = true, AntiRemoteBan = true, AntiDisconnect = true, AntiDetection = true,
-    SafeTeleport = true,
+    AntiKick = true, AntiRemoteBan = true, AntiDisconnect = true, SafeTeleport = true,
     BlockedCount = 0,
     Fullbright = false, LowGFX = false,
 
@@ -87,12 +87,15 @@ local SAVE_KEYS = {
     "InfiniteJump","Noclip","StealthInvisible","Fly","FlySpeed",
     "AutoEscape","EscapeDist","HitboxExpander","HitboxSize","AutoTag",
     "AutoRescue","AntiAFK","AntiVoid","VoidY",
-    "AntiKick","AntiRemoteBan","AntiDisconnect","AntiDetection","SafeTeleport",
+    "AntiKick","AntiRemoteBan","AntiDisconnect","SafeTeleport",
     "Fullbright","LowGFX"
 }
 
 local connections = {}
-local function track(conn) table.insert(connections, conn); return conn end
+local function track(conn)
+    table.insert(connections, conn)
+    return conn
+end
 
 local espCache = {}
 local tracerLines = {}
@@ -136,105 +139,6 @@ local function safeWait()
 end
 
 --==================================================
--- ANTI-BAN MODULE (1 HOOK DUY NHẤT, TỐI ƯU)
---==================================================
-local BAN_REMOTE_KW = {"ban","kick","anticheat","report","detect","exploit","blacklist"}
-
-local function isBanRemoteName(name)
-    if type(name) ~= "string" then return false end
-    local low = name:lower()
-    for _, kw in ipairs(BAN_REMOTE_KW) do
-        if low:find(kw, 1, true) then return true end
-    end
-    return false
-end
-
-local function setupAntiBan()
-    if antiBanHooked then return end
-    antiBanHooked = true
-
-    -- 1. Hook __namecall: chặn Kick & Remote nguy hiểm
-    if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
-        pcall(function()
-            local oldNamecall
-            oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-                if unloaded then
-                    return oldNamecall(self, ...)
-                end
-                local method = getnamecallmethod()
-                local callerIsUs = (type(checkcaller) == "function" and checkcaller())
-
-                if method == "Kick" and S.AntiKick then
-                    S.BlockedCount += 1
-                    if S.BlockedCount % 5 == 1 then
-                        log("Anti-Ban: Đã chặn Kick (tổng " .. S.BlockedCount .. ")")
-                    end
-                    return
-                end
-
-                if (method == "FireServer" or method == "InvokeServer") and not callerIsUs and S.AntiRemoteBan then
-                    local rname = nil
-                    if typeof(self) == "Instance" then
-                        rname = self.Name
-                    end
-                    if rname and isBanRemoteName(rname) then
-                        S.BlockedCount += 1
-                        if S.BlockedCount % 5 == 1 then
-                            log("Anti-Ban: Chặn Remote " .. rname)
-                        end
-                        return
-                    end
-                end
-
-                return oldNamecall(self, ...)
-            end))
-        end)
-    end
-
-    -- 2. Anti-Disconnect
-    pcall(function()
-        local net = game:GetService("NetworkClient")
-        local oldDisconnect = net.Disconnect
-        if type(oldDisconnect) == "function" then
-            net.Disconnect = function(self, ...)
-                if not unloaded and S.AntiDisconnect then
-                    S.BlockedCount += 1
-                    log("Anti-Ban: Đã chặn Disconnect")
-                    return
-                end
-                return oldDisconnect(self, ...)
-            end
-        end
-    end)
-
-    -- 3. Ẩn nhận diện Executor
-    if S.AntiDetection then
-        pcall(function()
-            if type(identifyexecutor) == "function" then
-                identifyexecutor = function() return "Roblox" end
-            end
-            if type(getgenv) == "function" then
-                local oldGenv = getgenv
-                getgenv = function()
-                    local e = oldGenv()
-                    if type(e) == "table" then
-                        pcall(function()
-                            e.DELTA = nil
-                            e.Delta = nil
-                            e.is_sirius = nil
-                            e.identifyexecutor = nil
-                        end)
-                    end
-                    return e
-                end
-            end
-        end)
-    end
-
-    log("Anti-Ban đã kích hoạt")
-end
-
---==================================================
 -- CONFIG
 --==================================================
 local function saveConfig()
@@ -263,7 +167,7 @@ local function loadConfig()
 end
 
 --==================================================
--- ROLE DETECTION (CHÍNH XÁC, KHÔNG NHẦM)
+-- ROLE DETECTION
 --==================================================
 local CAT_KW   = {"cat","mèo","meo","hunter","chaser","killer"}
 local MOUSE_KW = {"mouse","chuột","chuot","hider"}
@@ -639,7 +543,7 @@ local function updateCatAlert()
 end
 
 --==================================================
--- CHAR MODS: NOCLIP / STEALTH / FLY / HITBOX
+-- CHAR MODS
 --==================================================
 local function refreshCharCache()
     table.clear(charParts)
@@ -849,10 +753,9 @@ local function tryAutoTag()
 end
 
 --==================================================
--- CỨU TẤT CẢ NHANH (RESCUE ALL)
+-- CỨU TẤT CẢ NHANH
 --==================================================
 local RESCUE_REMOTE_KW = {"rescue","revive","untrap","uncage","unjail","cứu"}
-local RESCUE_OBJ_KW = {"cage","trap","jail","prison","lồng","bẫy","chuồng","key","chia","chìa","button","switch","lever"}
 
 local function matchList(str, list)
     if type(str) ~= "string" then return false end
@@ -1110,7 +1013,7 @@ local function teleportTo(p)
 end
 
 --==================================================
--- GUI LIGHT UI
+-- GUI LIGHT UI (KHỞI TẠO TRƯỚC, HIỆN NGAY)
 --==================================================
 local GUI = Instance.new("ScreenGui")
 GUI.Name = GUI_NAME
@@ -1185,6 +1088,7 @@ Window.BackgroundColor3 = C.Bg
 Window.BorderSizePixel = 0
 Window.ClipsDescendants = true
 Window.Active = true
+Window.Visible = true
 Window.ZIndex = 10
 corner(Window, 10)
 stroke(Window, C.Border, 1.5)
@@ -1264,7 +1168,7 @@ local Title = Instance.new("TextLabel", Top)
 Title.Size = UDim2.new(1, -65, 1, 0)
 Title.Position = UDim2.fromOffset(30, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "MOUSE HIDE & SEEK • v1.3"
+Title.Text = "MOUSE HIDE & SEEK • v1.3.1"
 Title.TextColor3 = C.TextDark
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 11
@@ -1609,7 +1513,6 @@ local function renderTab(tab)
         toggle(gA, "Anti-Kick", "AntiKick")
         toggle(gA, "Anti-Remote Ban/AC", "AntiRemoteBan")
         toggle(gA, "Anti-Disconnect", "AntiDisconnect")
-        toggle(gA, "Ẩn nhận diện Executor", "AntiDetection")
         toggle(gA, "Safe Teleport (Delay)", "SafeTeleport")
         toggle(gA, "Anti-AFK", "AntiAFK")
         toggle(gA, "Anti-Void", "AntiVoid")
@@ -1644,7 +1547,7 @@ local function renderTab(tab)
             end
         end, C.Teal)
         action(g2, "Gỡ Hub sạch", function()
-            if type(env.MHS_Unload) == "function" then env.MHS_Unload() end
+            if type(_G.MHS_Unload) == "function" then _G.MHS_Unload() end
         end, C.Red)
 
         groupTitle("NHẬT KÝ HOẠT ĐỘNG")
@@ -1753,6 +1656,75 @@ HUDText.TextSize = 9
 HUDText.TextWrapped = true
 
 --==================================================
+-- ANTI-BAN AN TOÀN (CHẠY TRỄ, KHÔNG TREO EXECUTOR)
+--==================================================
+local function isBanRemoteName(name)
+    if type(name) ~= "string" then return false end
+    local low = name:lower()
+    for _, kw in ipairs({"ban","kick","anticheat","report","detect","exploit","blacklist"}) do
+        if low:find(kw, 1, true) then return true end
+    end
+    return false
+end
+
+local function setupAntiBanSafe()
+    if antiBanHooked or unloaded then return end
+    antiBanHooked = true
+
+    -- 1. Hook __namecall nếu Executor hỗ trợ (bọc pcall kỹ)
+    if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
+        local ok = pcall(function()
+            local oldNamecall
+            oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
+                if unloaded then return oldNamecall(self, ...) end
+                local method = getnamecallmethod()
+
+                if method == "Kick" and S.AntiKick then
+                    S.BlockedCount += 1
+                    return
+                end
+
+                if (method == "FireServer" or method == "InvokeServer") and S.AntiRemoteBan then
+                    local isUs = false
+                    if type(checkcaller) == "function" then
+                        local okc, res = pcall(checkcaller)
+                        isUs = okc and res
+                    end
+                    if not isUs and typeof(self) == "Instance" then
+                        if isBanRemoteName(self.Name) then
+                            S.BlockedCount += 1
+                            return
+                        end
+                    end
+                end
+
+                return oldNamecall(self, ...)
+            end))
+        end)
+        if ok then
+            log("Anti-Kick / Anti-Remote đã bật")
+        else
+            log("Executor không hỗ trợ hookmetamethod")
+        end
+    end
+
+    -- 2. Anti-Disconnect
+    pcall(function()
+        local net = game:GetService("NetworkClient")
+        local oldDisconnect = net.Disconnect
+        if type(oldDisconnect) == "function" then
+            net.Disconnect = function(self, ...)
+                if not unloaded and S.AntiDisconnect then
+                    S.BlockedCount += 1
+                    return
+                end
+                return oldDisconnect(self, ...)
+            end
+        end
+    end)
+end
+
+--==================================================
 -- UNLOAD & EVENTS
 --==================================================
 local function unloadHub()
@@ -1766,10 +1738,10 @@ local function unloadHub()
     table.clear(connections)
     if GUI then pcall(function() GUI:Destroy() end) end
     if AlertUI then pcall(function() AlertUI:Destroy() end) end
-    env.MHS_Unload = nil
-    print("[MHS v1.3] Đã gỡ Hub sạch.")
+    _G.MHS_Unload = nil
+    print("[MHS v1.3.1] Đã gỡ Hub sạch.")
 end
-env.MHS_Unload = unloadHub
+_G.MHS_Unload = unloadHub
 
 pcall(function()
     track(LP.Idled:Connect(function()
@@ -1892,9 +1864,10 @@ track(RunService.Heartbeat:Connect(function()
     end
 end))
 
--- Khởi tạo
+--==================================================
+-- KHỞI TẠO MENU TRƯỚC (KHÔNG BỊ CHẶN BỞI ANTI-BAN)
+--==================================================
 local loadedCfg = loadConfig()
-setupAntiBan()
 refreshCharCache()
 refreshRoleCache(true)
 renderTab("ESP")
@@ -1905,9 +1878,16 @@ if loadedCfg then
     syncToggles()
     if S.Fullbright then setFullbright(true) end
     if S.LowGFX then toggleLowGFX(true) end
-    log("v1.3 sẵn sàng (đã nạp Config)")
+    log("v1.3.1 sẵn sàng (đã nạp Config)")
 else
-    log("v1.3 CLEAN + ANTI-BAN sẵn sàng")
+    log("v1.3.1 FIXED sẵn sàng")
 end
 
-print("[Mouse Hide & Seek v1.3 CLEAN + ANTI-BAN] Đã tải thành công!")
+-- Bật Anti-Ban trễ để không làm treo lúc mở menu
+task.delay(1.2, function()
+    if not unloaded then
+        setupAntiBanSafe()
+    end
+end)
+
+print("[Mouse Hide & Seek v1.3.1 FIXED] Đã tải thành công! Menu đã hiện.")
