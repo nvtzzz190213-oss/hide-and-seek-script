@@ -1,8 +1,7 @@
 --[[
-    MOUSE HIDE & SEEK HUB v1.3.2 FULL FIX
-    Tương thích: Delta Executor (Mobile + PC)
-    Fix: gethui() chống bị xóa GUI | Auto re-parent | Safe init
-    Light UI | Role Cache | Rescue All | Anti-Ban an toàn
+    MOUSE HIDE & SEEK HUB v1.4 FULL SAFE
+    Delta Executor (Mobile + PC) | Tiếng Việt
+    Fix: pcall gethui + protect_gui + fallback PlayerGui + Notification
 ]]
 
 local Players = game:GetService("Players")
@@ -13,28 +12,69 @@ local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CollectionService = game:GetService("CollectionService")
-local HttpService = game:GetService("HttpService")
+local StarterGui = game:GetService("StarterGui")
 
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
-local HUI = (type(gethui) == "function" and gethui()) or PG
 
 local GUI_NAME = "MouseHideSeekGui"
 local ALERT_NAME = "MHS_Alert"
-local CONFIG_FILE = "mhs_hub_v132_config.json"
 
--- Gỡ bản cũ nếu chạy lại
+-- Thông báo trong game để chắc chắn biết script đã chạy
 pcall(function()
-    if type(_G.MHS_Unload) == "function" then
-        _G.MHS_Unload()
+    StarterGui:SetCore("SendNotification", {
+        Title = "Mouse Hide & Seek",
+        Text = "Đang tải Hub v1.4...",
+        Duration = 4
+    })
+end)
+
+-- Gỡ bản cũ
+pcall(function()
+    if type(_G.MHS_Unload) == "function" then _G.MHS_Unload() end
+end)
+pcall(function()
+    for _, cont in ipairs({PG, game:GetService("CoreGui")}) do
+        local a = cont:FindFirstChild(GUI_NAME); if a then a:Destroy() end
+        local b = cont:FindFirstChild(ALERT_NAME); if b then b:Destroy() end
+    end
+end)
+
+--==================================================
+-- LẤY PARENT AN TOÀN CHO GUI (CORE/PLAYERGUI + PROTECT)
+--==================================================
+local CORE_PARENT = nil
+pcall(function()
+    if type(gethui) == "function" then
+        local h = gethui()
+        if typeof(h) == "Instance" then CORE_PARENT = h end
     end
 end)
 pcall(function()
-    local a = PG:FindFirstChild(GUI_NAME); if a then a:Destroy() end
-    local b = PG:FindFirstChild(ALERT_NAME); if b then b:Destroy() end
-    local c = HUI:FindFirstChild(GUI_NAME); if c then c:Destroy() end
-    local d = HUI:FindFirstChild(ALERT_NAME); if d then d:Destroy() end
+    if not CORE_PARENT then
+        local cg = game:GetService("CoreGui")
+        if typeof(cg) == "Instance" then CORE_PARENT = cg end
+    end
 end)
+
+local function protectGui(g)
+    pcall(function() if syn and syn.protect_gui then syn.protect_gui(g) end end)
+    pcall(function() if protect_gui then protect_gui(g) end end)
+    pcall(function() if protectgui then protectgui(g) end end)
+end
+
+local function attachGui(g)
+    if not g then return false end
+    protectGui(g)
+    if CORE_PARENT then
+        local ok = pcall(function() g.Parent = CORE_PARENT end)
+        if ok and g.Parent then return true end
+    end
+    local ok2 = pcall(function() g.Parent = PG end)
+    if ok2 and g.Parent then return true end
+    pcall(function() g.Parent = PG end)
+    return g.Parent ~= nil
+end
 
 local C = {
     Bg        = Color3.fromRGB(244,246,249),
@@ -79,21 +119,8 @@ local S = {
     }
 }
 
-local SAVE_KEYS = {
-    "ESP","ESPDistance","ESPRole","ESPCatOnly","Tracer","ESPMaxDist",
-    "CatAlert","AlertDist","WalkEnabled","WalkSpeed","JumpEnabled","JumpPower",
-    "InfiniteJump","Noclip","StealthInvisible","Fly","FlySpeed",
-    "AutoEscape","EscapeDist","HitboxExpander","HitboxSize","AutoTag",
-    "AutoRescue","AntiAFK","AntiVoid","VoidY",
-    "AntiKick","AntiRemoteBan","AntiDisconnect","SafeTeleport",
-    "Fullbright","LowGFX"
-}
-
 local connections = {}
-local function track(conn)
-    table.insert(connections, conn)
-    return conn
-end
+local function track(conn) table.insert(connections, conn); return conn end
 
 local espCache = {}
 local tracerLines = {}
@@ -137,34 +164,6 @@ local function safeWait()
     else
         task.wait(0.08)
     end
-end
-
---==================================================
--- CONFIG
---==================================================
-local function saveConfig()
-    if type(writefile) ~= "function" then log("Không hỗ trợ writefile"); return end
-    local data = {}
-    for _, k in ipairs(SAVE_KEYS) do data[k] = S[k] end
-    local ok, encoded = pcall(function() return HttpService:JSONEncode(data) end)
-    if ok then
-        local wOk = pcall(writefile, CONFIG_FILE, encoded)
-        log(wOk and "Đã lưu Config" or "Lỗi ghi Config")
-    end
-end
-
-local function loadConfig()
-    if type(isfile) ~= "function" or type(readfile) ~= "function" then return false end
-    local okE, exists = pcall(isfile, CONFIG_FILE)
-    if not okE or not exists then return false end
-    local okR, raw = pcall(readfile, CONFIG_FILE)
-    if not okR or type(raw) ~= "string" then return false end
-    local okD, data = pcall(function() return HttpService:JSONDecode(raw) end)
-    if not okD or type(data) ~= "table" then return false end
-    for _, k in ipairs(SAVE_KEYS) do
-        if data[k] ~= nil then S[k] = data[k] end
-    end
-    return true
 end
 
 --==================================================
@@ -483,7 +482,7 @@ AlertUI.ResetOnSpawn = false
 AlertUI.IgnoreGuiInset = true
 AlertUI.DisplayOrder = 999998
 AlertUI.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-AlertUI.Parent = HUI
+attachGui(AlertUI)
 
 alertEdges = {}
 for _, side in ipairs({"Top","Bottom","Left","Right"}) do
@@ -1015,7 +1014,7 @@ local function teleportTo(p)
 end
 
 --==================================================
--- GUI LIGHT UI (gethui + DisplayOrder cực cao)
+-- KHỞI TẠO GUI
 --==================================================
 GUI = Instance.new("ScreenGui")
 GUI.Name = GUI_NAME
@@ -1023,20 +1022,7 @@ GUI.ResetOnSpawn = false
 GUI.IgnoreGuiInset = true
 GUI.DisplayOrder = 999999
 GUI.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-GUI.Parent = HUI
-
--- Tự gắn lại nếu game xóa GUI khỏi gethui/PlayerGui
-task.spawn(function()
-    while not unloaded do
-        task.wait(1)
-        if GUI and not GUI.Parent then
-            pcall(function() GUI.Parent = HUI end)
-        end
-        if AlertUI and not AlertUI.Parent then
-            pcall(function() AlertUI.Parent = HUI end)
-        end
-    end
-end)
+attachGui(GUI)
 
 local Scale = Instance.new("UIScale", GUI)
 local function updateScale()
@@ -1109,7 +1095,7 @@ corner(Window, 10)
 stroke(Window, C.Border, 1.5)
 
 ToggleBar = Instance.new("TextButton", GUI)
-ToggleBar.Size = UDim2.fromOffset(146, 34)
+ToggleBar.Size = UDim2.fromOffset(150, 34)
 ToggleBar.Position = UDim2.new(0, 10, 0, 62)
 ToggleBar.BackgroundColor3 = C.White
 ToggleBar.Text = "☰ MOUSE HIDE & SEEK"
@@ -1184,7 +1170,7 @@ local Title = Instance.new("TextLabel", Top)
 Title.Size = UDim2.new(1, -65, 1, 0)
 Title.Position = UDim2.fromOffset(30, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "MOUSE HIDE & SEEK • v1.3.2"
+Title.Text = "MOUSE HIDE & SEEK • v1.4"
 Title.TextColor3 = C.TextDark
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 11
@@ -1549,19 +1535,8 @@ local function renderTab(tab)
         info.Text = "  Đã chặn: " .. S.BlockedCount .. " lệnh nguy hiểm"
         corner(info, 5)
 
-        groupTitle("CẤU HÌNH & GỠ HUB")
+        groupTitle("GỠ HUB")
         local g2 = grid()
-        action(g2, "Lưu Config", saveConfig, C.Teal)
-        action(g2, "Tải Config", function()
-            if loadConfig() then
-                syncToggles()
-                if S.Fullbright then setFullbright(true) end
-                if S.LowGFX then toggleLowGFX(true) end
-                log("Đã tải Config")
-            else
-                log("Không có Config để tải")
-            end
-        end, C.Teal)
         action(g2, "Gỡ Hub sạch", function()
             if type(_G.MHS_Unload) == "function" then _G.MHS_Unload() end
         end, C.Red)
@@ -1672,6 +1647,21 @@ HUDText.TextSize = 9
 HUDText.TextWrapped = true
 
 --==================================================
+-- WATCHDOG GIỮ GUI NẾU BỊ XÓA
+--==================================================
+task.spawn(function()
+    while not unloaded do
+        task.wait(1.5)
+        if GUI and not GUI.Parent then
+            attachGui(GUI)
+        end
+        if AlertUI and not AlertUI.Parent then
+            attachGui(AlertUI)
+        end
+    end
+end)
+
+--==================================================
 -- ANTI-BAN AN TOÀN
 --==================================================
 local function isBanRemoteName(name)
@@ -1688,7 +1678,7 @@ local function setupAntiBanSafe()
     antiBanHooked = true
 
     if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
-        local ok = pcall(function()
+        pcall(function()
             local oldNamecall
             oldNamecall = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
                 if unloaded then return oldNamecall(self, ...) end
@@ -1716,11 +1706,6 @@ local function setupAntiBanSafe()
                 return oldNamecall(self, ...)
             end))
         end)
-        if ok then
-            log("Anti-Kick / Anti-Remote đã bật")
-        else
-            log("Executor không hỗ trợ hookmetamethod")
-        end
     end
 
     pcall(function()
@@ -1753,7 +1738,7 @@ local function unloadHub()
     if GUI then pcall(function() GUI:Destroy() end) end
     if AlertUI then pcall(function() AlertUI:Destroy() end) end
     _G.MHS_Unload = nil
-    print("[MHS v1.3.2] Đã gỡ Hub sạch.")
+    print("[MHS v1.4] Đã gỡ Hub sạch.")
 end
 _G.MHS_Unload = unloadHub
 
@@ -1878,40 +1863,31 @@ track(RunService.Heartbeat:Connect(function()
     end
 end))
 
---==================================================
--- KHỞI TẠO AN TOÀN
---==================================================
-local loadedCfg = false
+-- Khởi tạo
 local okInit, errInit = pcall(function()
-    loadedCfg = loadConfig()
     refreshCharCache()
     refreshRoleCache(true)
     renderTab("ESP")
-    if Window then Window.Visible = true end
-    if ToggleBar then
-        ToggleBar.Visible = true
-        ToggleBar.Text = "☰ MOUSE HIDE & SEEK"
-    end
+    Window.Visible = true
+    ToggleBar.Visible = true
+    ToggleBar.Text = "☰ MOUSE HIDE & SEEK"
     uiOpen = true
 end)
 
 if okInit then
-    if loadedCfg then
-        pcall(syncToggles)
-        if S.Fullbright then pcall(function() setFullbright(true) end) end
-        if S.LowGFX then pcall(function() toggleLowGFX(true) end) end
-        log("v1.3.2 FULL FIX sẵn sàng (đã nạp Config)")
-    else
-        log("v1.3.2 FULL FIX sẵn sàng")
-    end
-    print("[Mouse Hide & Seek v1.3.2] Đã tải thành công! GUI dùng gethui().")
+    log("v1.4 FULL SAFE sẵn sàng")
+    pcall(function()
+        StarterGui:SetCore("SendNotification", {
+            Title = "Mouse Hide & Seek v1.4",
+            Text = "Đã tải menu! Bấm '☰ MOUSE HIDE & SEEK' để mở.",
+            Duration = 5
+        })
+    end)
+    print("[Mouse Hide & Seek v1.4] Đã tải thành công!")
 else
-    warn("[Mouse Hide & Seek v1.3.2] Lỗi khởi tạo: " .. tostring(errInit))
+    warn("[Mouse Hide & Seek v1.4] Lỗi khởi tạo: " .. tostring(errInit))
 end
 
--- Bật Anti-Ban trễ
 task.delay(1.2, function()
-    if not unloaded then
-        setupAntiBanSafe()
-    end
+    if not unloaded then setupAntiBanSafe() end
 end)
