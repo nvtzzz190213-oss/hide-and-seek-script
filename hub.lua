@@ -1,7 +1,8 @@
 --[[
-    MOUSE HIDE & SEEK HUB v1.3.1 FIXED
-    Sửa lỗi không hiện menu trên Delta Executor
-    Light UI | Role Cache | Rescue All | Anti-Ban an toàn (không treo Executor)
+    MOUSE HIDE & SEEK HUB v1.3.2 FULL FIX
+    Tương thích: Delta Executor (Mobile + PC)
+    Fix: gethui() chống bị xóa GUI | Auto re-parent | Safe init
+    Light UI | Role Cache | Rescue All | Anti-Ban an toàn
 ]]
 
 local Players = game:GetService("Players")
@@ -16,21 +17,24 @@ local HttpService = game:GetService("HttpService")
 
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
+local HUI = (type(gethui) == "function" and gethui()) or PG
 
 local GUI_NAME = "MouseHideSeekGui"
 local ALERT_NAME = "MHS_Alert"
-local CONFIG_FILE = "mhs_hub_v131_config.json"
+local CONFIG_FILE = "mhs_hub_v132_config.json"
 
--- Gỡ bản cũ nếu chạy lại (an toàn, không đụng getgenv)
+-- Gỡ bản cũ nếu chạy lại
 pcall(function()
     if type(_G.MHS_Unload) == "function" then
         _G.MHS_Unload()
     end
 end)
-local oldGui = PG:FindFirstChild(GUI_NAME)
-if oldGui then oldGui:Destroy() end
-local oldAlert = PG:FindFirstChild(ALERT_NAME)
-if oldAlert then oldAlert:Destroy() end
+pcall(function()
+    local a = PG:FindFirstChild(GUI_NAME); if a then a:Destroy() end
+    local b = PG:FindFirstChild(ALERT_NAME); if b then b:Destroy() end
+    local c = HUI:FindFirstChild(GUI_NAME); if c then c:Destroy() end
+    local d = HUI:FindFirstChild(ALERT_NAME); if d then d:Destroy() end
+end)
 
 local C = {
     Bg        = Color3.fromRGB(244,246,249),
@@ -47,12 +51,10 @@ local C = {
 }
 
 local S = {
-    -- ESP
     ESP = false, ESPDistance = true, ESPRole = true,
     ESPCatOnly = false, Tracer = false, ESPMaxDist = 500,
     CatAlert = true, AlertDist = 18,
 
-    -- Character
     WalkEnabled = false, WalkSpeed = 32,
     JumpEnabled = false, JumpPower = 85,
     InfiniteJump = false, Noclip = false,
@@ -60,13 +62,9 @@ local S = {
     Fly = false, FlySpeed = 45,
     AutoEscape = false, EscapeDist = 12,
 
-    -- Hunter
     HitboxExpander = false, HitboxSize = 15, AutoTag = false,
-
-    -- Rescue
     AutoRescue = false,
 
-    -- Utility & Anti-Ban
     AntiAFK = true, AntiVoid = true, VoidY = -60,
     AntiKick = true, AntiRemoteBan = true, AntiDisconnect = true, SafeTeleport = true,
     BlockedCount = 0,
@@ -119,6 +117,9 @@ local fullbrightOriginal = nil
 local panicMode = false
 local unloaded = false
 local antiBanHooked = false
+
+local GUI, AlertUI, AlertLabel, alertEdges, Window, ToggleBar, Body
+local HUD, HUDText
 
 local function char() return LP.Character end
 local function hum() local c = char(); return c and c:FindFirstChildOfClass("Humanoid") end
@@ -476,14 +477,15 @@ end
 --==================================================
 -- CẢNH BÁO MÈO
 --==================================================
-local AlertUI = Instance.new("ScreenGui")
+AlertUI = Instance.new("ScreenGui")
 AlertUI.Name = ALERT_NAME
 AlertUI.ResetOnSpawn = false
 AlertUI.IgnoreGuiInset = true
-AlertUI.DisplayOrder = 9990
-AlertUI.Parent = PG
+AlertUI.DisplayOrder = 999998
+AlertUI.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+AlertUI.Parent = HUI
 
-local alertEdges = {}
+alertEdges = {}
 for _, side in ipairs({"Top","Bottom","Left","Right"}) do
     local f = Instance.new("Frame")
     f.BackgroundColor3 = Color3.fromRGB(255, 40, 40)
@@ -498,7 +500,7 @@ for _, side in ipairs({"Top","Bottom","Left","Right"}) do
     alertEdges[side] = f
 end
 
-local AlertLabel = Instance.new("TextLabel")
+AlertLabel = Instance.new("TextLabel")
 AlertLabel.Size = UDim2.fromOffset(280, 30)
 AlertLabel.Position = UDim2.new(0.5, -140, 0, 34)
 AlertLabel.BackgroundColor3 = Color3.fromRGB(180, 30, 30)
@@ -1013,15 +1015,28 @@ local function teleportTo(p)
 end
 
 --==================================================
--- GUI LIGHT UI (KHỞI TẠO TRƯỚC, HIỆN NGAY)
+-- GUI LIGHT UI (gethui + DisplayOrder cực cao)
 --==================================================
-local GUI = Instance.new("ScreenGui")
+GUI = Instance.new("ScreenGui")
 GUI.Name = GUI_NAME
 GUI.ResetOnSpawn = false
 GUI.IgnoreGuiInset = true
-GUI.DisplayOrder = 9999
+GUI.DisplayOrder = 999999
 GUI.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-GUI.Parent = PG
+GUI.Parent = HUI
+
+-- Tự gắn lại nếu game xóa GUI khỏi gethui/PlayerGui
+task.spawn(function()
+    while not unloaded do
+        task.wait(1)
+        if GUI and not GUI.Parent then
+            pcall(function() GUI.Parent = HUI end)
+        end
+        if AlertUI and not AlertUI.Parent then
+            pcall(function() AlertUI.Parent = HUI end)
+        end
+    end
+end)
 
 local Scale = Instance.new("UIScale", GUI)
 local function updateScale()
@@ -1081,7 +1096,7 @@ track(UserInputService.InputEnded:Connect(function(input)
     end
 end))
 
-local Window = Instance.new("Frame", GUI)
+Window = Instance.new("Frame", GUI)
 Window.Size = UDim2.fromOffset(530, 290)
 Window.Position = UDim2.new(0.5, -265, 0.5, -145)
 Window.BackgroundColor3 = C.Bg
@@ -1093,7 +1108,7 @@ Window.ZIndex = 10
 corner(Window, 10)
 stroke(Window, C.Border, 1.5)
 
-local ToggleBar = Instance.new("TextButton", GUI)
+ToggleBar = Instance.new("TextButton", GUI)
 ToggleBar.Size = UDim2.fromOffset(146, 34)
 ToggleBar.Position = UDim2.new(0, 10, 0, 62)
 ToggleBar.BackgroundColor3 = C.White
@@ -1103,6 +1118,7 @@ ToggleBar.Font = Enum.Font.GothamBold
 ToggleBar.TextSize = 11
 ToggleBar.AutoButtonColor = false
 ToggleBar.Active = true
+ToggleBar.Visible = true
 ToggleBar.ZIndex = 80
 corner(ToggleBar, 7)
 stroke(ToggleBar, C.Teal, 1.5)
@@ -1168,7 +1184,7 @@ local Title = Instance.new("TextLabel", Top)
 Title.Size = UDim2.new(1, -65, 1, 0)
 Title.Position = UDim2.fromOffset(30, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "MOUSE HIDE & SEEK • v1.3.1"
+Title.Text = "MOUSE HIDE & SEEK • v1.3.2"
 Title.TextColor3 = C.TextDark
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 11
@@ -1209,7 +1225,7 @@ Right.BackgroundColor3 = C.White
 Right.BorderSizePixel = 0
 Right.ZIndex = 11
 
-local Body = Instance.new("ScrollingFrame", Right)
+Body = Instance.new("ScrollingFrame", Right)
 Body.Size = UDim2.fromScale(1, 1)
 Body.BackgroundTransparency = 1
 Body.BorderSizePixel = 0
@@ -1641,13 +1657,13 @@ PanicBtn.MouseButton1Click:Connect(function()
     PanicBtn.TextColor3 = panicMode and C.White or C.Red
 end)
 
-local HUD = Instance.new("Frame", GUI)
+HUD = Instance.new("Frame", GUI)
 HUD.Size = UDim2.fromOffset(150, 62)
 HUD.Position = UDim2.new(0, 10, 1, -72)
 HUD.BackgroundColor3 = C.White
 HUD.ZIndex = 30
 corner(HUD, 6); stroke(HUD, C.Teal, 1)
-local HUDText = Instance.new("TextLabel", HUD)
+HUDText = Instance.new("TextLabel", HUD)
 HUDText.Size = UDim2.fromScale(1, 1)
 HUDText.BackgroundTransparency = 1
 HUDText.TextColor3 = C.TextDark
@@ -1656,7 +1672,7 @@ HUDText.TextSize = 9
 HUDText.TextWrapped = true
 
 --==================================================
--- ANTI-BAN AN TOÀN (CHẠY TRỄ, KHÔNG TREO EXECUTOR)
+-- ANTI-BAN AN TOÀN
 --==================================================
 local function isBanRemoteName(name)
     if type(name) ~= "string" then return false end
@@ -1671,7 +1687,6 @@ local function setupAntiBanSafe()
     if antiBanHooked or unloaded then return end
     antiBanHooked = true
 
-    -- 1. Hook __namecall nếu Executor hỗ trợ (bọc pcall kỹ)
     if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
         local ok = pcall(function()
             local oldNamecall
@@ -1708,7 +1723,6 @@ local function setupAntiBanSafe()
         end
     end
 
-    -- 2. Anti-Disconnect
     pcall(function()
         local net = game:GetService("NetworkClient")
         local oldDisconnect = net.Disconnect
@@ -1739,7 +1753,7 @@ local function unloadHub()
     if GUI then pcall(function() GUI:Destroy() end) end
     if AlertUI then pcall(function() AlertUI:Destroy() end) end
     _G.MHS_Unload = nil
-    print("[MHS v1.3.1] Đã gỡ Hub sạch.")
+    print("[MHS v1.3.2] Đã gỡ Hub sạch.")
 end
 _G.MHS_Unload = unloadHub
 
@@ -1865,29 +1879,39 @@ track(RunService.Heartbeat:Connect(function()
 end))
 
 --==================================================
--- KHỞI TẠO MENU TRƯỚC (KHÔNG BỊ CHẶN BỞI ANTI-BAN)
+-- KHỞI TẠO AN TOÀN
 --==================================================
-local loadedCfg = loadConfig()
-refreshCharCache()
-refreshRoleCache(true)
-renderTab("ESP")
-Window.Visible = true
-uiOpen = true
-ToggleBar.Text = "☰ MOUSE HIDE & SEEK"
-if loadedCfg then
-    syncToggles()
-    if S.Fullbright then setFullbright(true) end
-    if S.LowGFX then toggleLowGFX(true) end
-    log("v1.3.1 sẵn sàng (đã nạp Config)")
+local loadedCfg = false
+local okInit, errInit = pcall(function()
+    loadedCfg = loadConfig()
+    refreshCharCache()
+    refreshRoleCache(true)
+    renderTab("ESP")
+    if Window then Window.Visible = true end
+    if ToggleBar then
+        ToggleBar.Visible = true
+        ToggleBar.Text = "☰ MOUSE HIDE & SEEK"
+    end
+    uiOpen = true
+end)
+
+if okInit then
+    if loadedCfg then
+        pcall(syncToggles)
+        if S.Fullbright then pcall(function() setFullbright(true) end) end
+        if S.LowGFX then pcall(function() toggleLowGFX(true) end) end
+        log("v1.3.2 FULL FIX sẵn sàng (đã nạp Config)")
+    else
+        log("v1.3.2 FULL FIX sẵn sàng")
+    end
+    print("[Mouse Hide & Seek v1.3.2] Đã tải thành công! GUI dùng gethui().")
 else
-    log("v1.3.1 FIXED sẵn sàng")
+    warn("[Mouse Hide & Seek v1.3.2] Lỗi khởi tạo: " .. tostring(errInit))
 end
 
--- Bật Anti-Ban trễ để không làm treo lúc mở menu
+-- Bật Anti-Ban trễ
 task.delay(1.2, function()
     if not unloaded then
         setupAntiBanSafe()
     end
 end)
-
-print("[Mouse Hide & Seek v1.3.1 FIXED] Đã tải thành công! Menu đã hiện.")
