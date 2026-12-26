@@ -1,8 +1,7 @@
 --[[
-    MEGA KAMEREON HUB v2.0 - NEON GLASS COMPACT UI
-    Tương thích: Delta Executor (Mobile + PC) | Tiếng Việt
-    Tính năng: ESP Vai trò | Auto Paint | Stealth | Freeze | Aim Lock | Hitbox | Fly | Anti-Ban
-    Giao diện: Dark Glass + Neon Cyan/Purple + Hiệu ứng Tween + Nhỏ gọn
+    MEGA KAMEREON HUB v2.1 FIXED
+    Sửa: nhận diện vai trò đa tầng | ESP không lặp | Hitbox khôi phục | AutoShoot
+    Thêm: Tab DEBUG liệt kê người chơi + vai trò + Tool + Attribute
 ]]
 
 local Players = game:GetService("Players")
@@ -20,9 +19,8 @@ local PG = LP:WaitForChild("PlayerGui")
 
 local GUI_NAME = "MegaKamereonGui"
 local ALERT_NAME = "MK_Alert"
-local CONFIG_FILE = "mega_kamereon_v2_config.json"
+local CONFIG_FILE = "mega_kamereon_v21_config.json"
 
--- Gỡ bản cũ nếu chạy lại
 pcall(function()
     if type(_G.MK_Unload) == "function" then _G.MK_Unload() end
 end)
@@ -31,47 +29,40 @@ pcall(function()
     local b = PG:FindFirstChild(ALERT_NAME); if b then b:Destroy() end
 end)
 
---==================================================
--- THEME: NEON DARK GLASS
---==================================================
 local C = {
-    Bg         = Color3.fromRGB(12, 14, 22),
-    Panel      = Color3.fromRGB(17, 20, 32),
-    Card       = Color3.fromRGB(25, 29, 45),
-    CardHover  = Color3.fromRGB(33, 39, 60),
-    Sidebar    = Color3.fromRGB(15, 18, 28),
-    Border     = Color3.fromRGB(42, 50, 74),
-    Cyan       = Color3.fromRGB(0, 229, 255),
-    Purple     = Color3.fromRGB(168, 85, 247),
-    Green      = Color3.fromRGB(34, 197, 94),
-    Red        = Color3.fromRGB(239, 68, 68),
-    Orange     = Color3.fromRGB(255, 140, 0),
-    Gold       = Color3.fromRGB(250, 204, 21),
-    Text       = Color3.fromRGB(241, 245, 249),
-    SubText    = Color3.fromRGB(148, 163, 184)
+    Bg        = Color3.fromRGB(12, 14, 22),
+    Panel     = Color3.fromRGB(17, 20, 32),
+    Card      = Color3.fromRGB(25, 29, 45),
+    CardHover = Color3.fromRGB(33, 39, 60),
+    Sidebar   = Color3.fromRGB(15, 18, 28),
+    Border    = Color3.fromRGB(42, 50, 74),
+    Cyan      = Color3.fromRGB(0, 229, 255),
+    Purple    = Color3.fromRGB(168, 85, 247),
+    Green     = Color3.fromRGB(34, 197, 94),
+    Red       = Color3.fromRGB(239, 68, 68),
+    Orange    = Color3.fromRGB(255, 140, 0),
+    Gold      = Color3.fromRGB(250, 204, 21),
+    Text      = Color3.fromRGB(241, 245, 249),
+    SubText   = Color3.fromRGB(148, 163, 184),
+    Gray      = Color3.fromRGB(200, 200, 200)
 }
 
 local S = {
-    -- ESP
     ESP_Seeker = true, ESP_Hider = true, ESP_Spectator = false,
     ESPDistance = true, ESPMaxDist = 500, Tracer = false,
     DangerAlert = true, AlertDist = 35,
 
-    -- Hider
     AutoPaint = false, Stealth = false, Freeze = false,
 
-    -- Seeker
-    AimLock = false, AimFOV = 120, AimSmoothness = 0.15,
+    AimLock = false, AutoShoot = false, AimFOV = 120, AimSmoothness = 0.15,
     HitboxExpander = false, HitboxSize = 15,
 
-    -- Character
     WalkEnabled = false, WalkSpeed = 35,
     JumpEnabled = false, JumpPower = 85,
     InfiniteJump = false, Noclip = false,
     Fly = false, FlySpeed = 60,
     BurstActive = false,
 
-    -- Utility
     AntiAFK = true, AntiVoid = true,
     Fullbright = false, LowGFX = false,
     AntiKick = true, AntiRemoteBan = true, AntiDisconnect = true, SafeTeleport = true,
@@ -89,7 +80,7 @@ local S = {
 local SAVE_KEYS = {
     "ESP_Seeker","ESP_Hider","ESP_Spectator","ESPDistance","ESPMaxDist","Tracer",
     "DangerAlert","AlertDist","AutoPaint","Stealth","Freeze",
-    "AimLock","AimFOV","AimSmoothness","HitboxExpander","HitboxSize",
+    "AimLock","AutoShoot","AimFOV","AimSmoothness","HitboxExpander","HitboxSize",
     "WalkEnabled","WalkSpeed","JumpEnabled","JumpPower","InfiniteJump","Noclip",
     "FlySpeed","AntiAFK","AntiVoid","Fullbright","LowGFX","AntiKick",
     "AntiRemoteBan","AntiDisconnect","SafeTeleport"
@@ -103,6 +94,7 @@ local tracerLines = {}
 local charParts = {}
 local charDecals = {}
 local stealthHiddenGuis = {}
+local origHeadSizes = {}
 local lastSafeCFrame = nil
 local burstEnd = 0
 local lastSafeCheck = 0
@@ -115,10 +107,10 @@ local antiBanHooked = false
 local flyBV, flyBG
 local aimTarget = nil
 
-local GUI, AlertUI, AlertLabel, alertEdges, Window, ToggleBar, Body, FAB
-local HUD, HUDText, RoleBadge, FPSLabel
-local ToastContainer
+local GUI, AlertUI, AlertLabel, alertEdges, Window, Body, FAB
+local HUD, HUDText, RoleBadge, FPSLabel, ToastContainer
 local toggleCallbacks = {}
+local debugRefreshId = 0
 
 local function char() return LP.Character end
 local function hum() local c = char(); return c and c:FindFirstChildOfClass("Humanoid") end
@@ -127,7 +119,7 @@ local function hrp() local c = char(); return c and c:FindFirstChild("HumanoidRo
 local function log(msg)
     local stamp = string.format("%.1f", os.clock())
     table.insert(S.Logs, 1, "[" .. stamp .. "] " .. msg)
-    while #S.Logs > 14 do table.remove(S.Logs) end
+    while #S.Logs > 30 do table.remove(S.Logs) end
 end
 
 local function toast(title, msg, color)
@@ -140,37 +132,29 @@ local function toast(title, msg, color)
     frame.ZIndex = 200
     frame.Parent = ToastContainer
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
-
     local stroke = Instance.new("UIStroke", frame)
-    stroke.Color = color
-    stroke.Thickness = 1.2
-    stroke.Transparency = 0.3
+    stroke.Color = color; stroke.Thickness = 1.2; stroke.Transparency = 0.3
 
     local bar = Instance.new("Frame", frame)
     bar.Size = UDim2.new(0, 3, 1, -12)
     bar.Position = UDim2.new(0, 6, 0, 6)
-    bar.BackgroundColor3 = color
-    bar.BorderSizePixel = 0
+    bar.BackgroundColor3 = color; bar.BorderSizePixel = 0
     Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
 
     local t1 = Instance.new("TextLabel", frame)
     t1.BackgroundTransparency = 1
     t1.Position = UDim2.new(0, 16, 0, 3)
     t1.Size = UDim2.new(1, -20, 0, 16)
-    t1.Text = title
-    t1.TextColor3 = C.Text
-    t1.Font = Enum.Font.GothamBold
-    t1.TextSize = 11
+    t1.Text = title; t1.TextColor3 = C.Text
+    t1.Font = Enum.Font.GothamBold; t1.TextSize = 11
     t1.TextXAlignment = Enum.TextXAlignment.Left
 
     local t2 = Instance.new("TextLabel", frame)
     t2.BackgroundTransparency = 1
     t2.Position = UDim2.new(0, 16, 0, 19)
     t2.Size = UDim2.new(1, -20, 0, 15)
-    t2.Text = msg
-    t2.TextColor3 = C.SubText
-    t2.Font = Enum.Font.Gotham
-    t2.TextSize = 9
+    t2.Text = msg; t2.TextColor3 = C.SubText
+    t2.Font = Enum.Font.Gotham; t2.TextSize = 9
     t2.TextXAlignment = Enum.TextXAlignment.Left
 
     frame.Position = UDim2.new(0, 0, 0, -50)
@@ -179,21 +163,17 @@ local function toast(title, msg, color)
     }):Play()
 
     task.delay(2.2, function()
+        if not frame.Parent then return end
         TweenService:Create(frame, TweenInfo.new(0.22, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-            Position = UDim2.new(0, 0, 0, -50),
-            BackgroundTransparency = 1
+            Position = UDim2.new(0, 0, 0, -50), BackgroundTransparency = 1
         }):Play()
-        task.wait(0.22)
-        frame:Destroy()
+        task.wait(0.22); frame:Destroy()
     end)
 end
 
 local function safeWait(t)
-    if S.SafeTeleport then
-        task.wait((t or 0.12) * math.random(70, 130) / 100)
-    else
-        task.wait(t or 0.1)
-    end
+    if S.SafeTeleport then task.wait((t or 0.12) * math.random(70, 130) / 100)
+    else task.wait(t or 0.1) end
 end
 
 --==================================================
@@ -225,62 +205,237 @@ local function loadConfig()
 end
 
 --==================================================
--- NHẬN DIỆN VAI TRÒ
+-- NHẬN DIỆN VAI TRÒ ĐA TẦNG
 --==================================================
-local SEEKER_KW = {"seeker","hunter","thợ săn","shooter","killer"}
-local HIDER_KW = {"hider","chameleon","tắc kè","camper","mouse"}
-local SPEC_KW = {"spectator","spectate","khán giả"}
+local SEEKER_KW = {"seeker","hunter","shooter","thợ săn","tho san","killer","sát thủ"}
+local HIDER_KW  = {"hider","chameleon","camou","tắc kè","tac ke","mouse","chuột","trốn","hiding"}
+local SPEC_KW   = {"spectator","spectate","khán giả","khan gia","observer"}
+local EXACT_ONLY = {hider=true, mouse=true, spectate=true}
 
 local function matchKW(text, kws)
     if type(text) ~= "string" then return false end
     local low = text:lower()
     for _, kw in ipairs(kws) do
-        if low == kw or low:find(kw, 1, true) then return true end
+        if low == kw then return true end
+        if not EXACT_ONLY[kw] and #kw >= 4 and low:find(kw, 1, true) then return true end
     end
     return false
 end
 
-local function getPlayerRole(p)
+local globalRoles = {seeker = {}, hider = {}, spectator = {}}
+local lastGlobalScan = 0
+
+local function scanGlobalRoles(force)
+    local now = os.clock()
+    if not force and now - lastGlobalScan < 5 then return end
+    lastGlobalScan = now
+    local newRoles = {seeker = {}, hider = {}, spectator = {}}
+
+    task.spawn(function()
+        local ok = pcall(function()
+            local count = 0
+            for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
+                count += 1
+                if count % 800 == 0 then task.wait() end
+                if obj:IsA("ObjectValue") and obj.Value then
+                    local val = obj.Value
+                    local pname = nil
+                    if val:IsA("Player") then pname = val.Name
+                    elseif val:IsA("Model") then
+                        local pl = Players:GetPlayerFromCharacter(val)
+                        if pl then pname = pl.Name end
+                    end
+                    if pname then
+                        local nl = obj.Name:lower()
+                        if nl:find("seeker") or nl:find("hunter") or nl:find("shooter") then
+                            newRoles.seeker[pname] = true
+                        elseif nl:find("hider") or nl:find("chameleon") or nl:find("camou") then
+                            newRoles.hider[pname] = true
+                        elseif nl:find("spec") then
+                            newRoles.spectator[pname] = true
+                        end
+                    end
+                end
+            end
+
+            for _, folder in ipairs(Workspace:GetChildren()) do
+                local nl = folder.Name:lower()
+                local role = nil
+                if nl:find("seeker") or nl:find("hunter") or nl:find("shooter") then role = "seeker"
+                elseif nl:find("hider") or nl:find("chameleon") or nl:find("camou") then role = "hider"
+                elseif nl:find("spectator") then role = "spectator" end
+                if role then
+                    local c2 = 0
+                    for _, d in ipairs(folder:GetDescendants()) do
+                        c2 += 1
+                        if c2 % 500 == 0 then task.wait() end
+                        if d:IsA("Model") then
+                            local pl = Players:GetPlayerFromCharacter(d)
+                            if pl then newRoles[role][pl.Name] = true end
+                        elseif d:IsA("ObjectValue") and d.Value then
+                            local pl = d.Value:IsA("Player") and d.Value or (d.Value:IsA("Model") and Players:GetPlayerFromCharacter(d.Value))
+                            if pl then newRoles[role][pl.Name] = true end
+                        end
+                    end
+                end
+            end
+        end)
+        if ok then
+            globalRoles = newRoles
+        end
+    end)
+end
+
+local function collectAttrs(inst)
+    local out = {}
+    local ok, attrs = pcall(function() return inst:GetAttributes() end)
+    if ok and type(attrs) == "table" then
+        for k, v in pairs(attrs) do
+            if type(v) ~= "table" then
+                out[tostring(k)] = v
+            end
+        end
+    end
+    return out
+end
+
+local function classifyRoleValue(k, v)
+    local kl = tostring(k):lower()
+    if type(v) == "boolean" then
+        if v then
+            if kl:find("seeker") or kl:find("hunter") or kl:find("shooter") then return "Seeker" end
+            if kl:find("hider") or kl:find("chameleon") or kl:find("camou") then return "Hider" end
+            if kl:find("spec") then return "Spectator" end
+        end
+    elseif type(v) == "string" then
+        if matchKW(v, SEEKER_KW) then return "Seeker" end
+        if matchKW(v, HIDER_KW) then return "Hider" end
+        if matchKW(v, SPEC_KW) then return "Spectator" end
+    elseif type(v) == "number" then
+        if v ~= 0 then
+            if kl:find("seeker") or kl:find("hunter") then return "Seeker" end
+            if kl:find("hider") or kl:find("chameleon") then return "Hider" end
+        end
+    end
+    return nil
+end
+
+local function hasTag(inst, kws)
+    if not inst then return false end
+    local ok, tags = pcall(function() return CollectionService:GetTags(inst) end)
+    if ok and type(tags) == "table" then
+        for _, tag in ipairs(tags) do
+            if matchKW(tag, kws) then return true end
+        end
+    end
+    return false
+end
+
+local function detectRole(p)
     if not p then return "Unknown" end
+
     if p.Team then
         if matchKW(p.Team.Name, SEEKER_KW) then return "Seeker" end
         if matchKW(p.Team.Name, HIDER_KW) then return "Hider" end
         if matchKW(p.Team.Name, SPEC_KW) then return "Spectator" end
     end
+
+    if hasTag(p, SEEKER_KW) then return "Seeker" end
+    if hasTag(p, HIDER_KW) then return "Hider" end
+    if hasTag(p, SPEC_KW) then return "Spectator" end
+
+    local pAttrs = collectAttrs(p)
+    for k, v in pairs(pAttrs) do
+        local r = classifyRoleValue(k, v)
+        if r then return r end
+    end
+
     local c = p.Character
     if c then
-        local okA, attrs = pcall(function() return c:GetAttributes() end)
-        if okA and type(attrs) == "table" then
-            for k, v in pairs(attrs) do
-                local kl = tostring(k):lower()
-                if kl:find("role") or kl:find("team") or kl:find("class") then
-                    if type(v) == "string" then
-                        if matchKW(v, SEEKER_KW) then return "Seeker" end
-                        if matchKW(v, HIDER_KW) then return "Hider" end
-                        if matchKW(v, SPEC_KW) then return "Spectator" end
+        if hasTag(c, SEEKER_KW) then return "Seeker" end
+        if hasTag(c, HIDER_KW) then return "Hider" end
+
+        local cAttrs = collectAttrs(c)
+        for k, v in pairs(cAttrs) do
+            local r = classifyRoleValue(k, v)
+            if r then return r end
+        end
+
+        for _, d in ipairs(c:GetDescendants()) do
+            if d:IsA("BoolValue") and d.Value then
+                local nl = d.Name:lower()
+                if nl:find("seeker") or nl:find("hunter") then return "Seeker" end
+                if nl:find("hider") or nl:find("chameleon") then return "Hider" end
+                if nl:find("spec") then return "Spectator" end
+            elseif d:IsA("StringValue") then
+                if matchKW(d.Value, SEEKER_KW) then return "Seeker" end
+                if matchKW(d.Value, HIDER_KW) then return "Hider" end
+                if matchKW(d.Value, SPEC_KW) then return "Spectator" end
+            elseif d:IsA("ObjectValue") and d.Value then
+                local nl = d.Name:lower()
+                if nl:find("seeker") then return "Seeker" end
+                if nl:find("hider") then return "Hider" end
+            end
+        end
+
+        local head = c:FindFirstChild("Head")
+        if head then
+            for _, d in ipairs(head:GetDescendants()) do
+                if d:IsA("TextLabel") and d.Text ~= "" then
+                    if matchKW(d.Text, SEEKER_KW) then return "Seeker" end
+                    if matchKW(d.Text, HIDER_KW) then return "Hider" end
+                    if matchKW(d.Text, SPEC_KW) then return "Spectator" end
+                end
+            end
+        end
+
+        for _, cont in ipairs({c, p:FindFirstChildOfClass("Backpack")}) do
+            if cont then
+                for _, obj in ipairs(cont:GetChildren()) do
+                    if obj:IsA("Tool") then
+                        local tn = (obj.Name .. " " .. tostring(obj.ToolTip)):lower()
+                        if tn:find("gun") or tn:find("paint") or tn:find("blaster") or tn:find("shoot")
+                        or tn:find("súng") or tn:find("bắn") or tn:find("kamereon") or tn:find("color gun") then
+                            return "Seeker"
+                        end
+                        if tn:find("camou") or tn:find("tắc kè") or tn:find("cloak") or tn:find("skin") or tn:find("đổi màu") then
+                            return "Hider"
+                        end
                     end
                 end
             end
         end
-        for _, obj in ipairs(c:GetChildren()) do
-            if obj:IsA("StringValue") and (obj.Name:lower():find("role") or obj.Name:lower():find("team")) then
-                if matchKW(obj.Value, SEEKER_KW) then return "Seeker" end
-                if matchKW(obj.Value, HIDER_KW) then return "Hider" end
-                if matchKW(obj.Value, SPEC_KW) then return "Spectator" end
-            end
-        end
     end
-    if p:GetAttribute("Role") then
-        local r = tostring(p:GetAttribute("Role"))
-        if matchKW(r, SEEKER_KW) then return "Seeker" end
-        if matchKW(r, HIDER_KW) then return "Hider" end
-        if matchKW(r, SPEC_KW) then return "Spectator" end
-    end
+
+    if globalRoles.seeker[p.Name] then return "Seeker" end
+    if globalRoles.hider[p.Name] then return "Hider" end
+    if globalRoles.spectator[p.Name] then return "Spectator" end
+
     return "Unknown"
 end
 
+local roleCache = {}
+local lastRoleUpdate = 0
+
+local function refreshRoleCache(force)
+    local now = os.clock()
+    if not force and now - lastRoleUpdate < 1 then return end
+    lastRoleUpdate = now
+    scanGlobalRoles(force)
+    for _, pl in ipairs(Players:GetPlayers()) do
+        local ok, r = pcall(detectRole, pl)
+        roleCache[pl] = ok and r or "Unknown"
+    end
+end
+
+local function getRole(p)
+    if not p then return "Unknown" end
+    refreshRoleCache(false)
+    return roleCache[p] or "Unknown"
+end
+
 --==================================================
--- ESP & TRACER & ALERT
+-- ESP (FIX KHÔNG LẶP KHOẢNG CÁCH)
 --==================================================
 local function removeESP(key)
     local e = espCache[key]
@@ -295,7 +450,7 @@ local function clearESP()
     for k in pairs(espCache) do removeESP(k) end
 end
 
-local function addESP(ad, tag, color)
+local function addESP(ad, baseTag, color)
     if not ad or not ad.Parent or espCache[ad] then return end
     local hl = Instance.new("Highlight")
     hl.Adornee = ad
@@ -307,7 +462,7 @@ local function addESP(ad, tag, color)
 
     local bb = Instance.new("BillboardGui")
     bb.Adornee = ad
-    bb.Size = UDim2.fromOffset(150, 22)
+    bb.Size = UDim2.fromOffset(160, 22)
     bb.StudsOffset = Vector3.new(0, 3, 0)
     bb.AlwaysOnTop = true
     bb.MaxDistance = S.ESPMaxDist
@@ -321,16 +476,17 @@ local function addESP(ad, tag, color)
     lbl.TextStrokeTransparency = 0.2
     lbl.TextStrokeColor3 = Color3.new(0,0,0)
     lbl.TextColor3 = color
-    lbl.Text = tag
+    lbl.Text = baseTag
     lbl.Parent = bb
 
-    espCache[ad] = {Highlight = hl, Billboard = bb, Label = lbl, Tag = tag, Color = color}
+    espCache[ad] = {Highlight = hl, Billboard = bb, Label = lbl, BaseTag = baseTag, Color = color}
 end
 
 local function updateESP()
     for ad in pairs(espCache) do
         if not ad or not ad.Parent then removeESP(ad) end
     end
+
     if not S.ESP_Seeker and not S.ESP_Hider and not S.ESP_Spectator then
         if next(espCache) then clearESP() end
         return
@@ -342,31 +498,42 @@ local function updateESP()
 
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LP and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
-            local role = getPlayerRole(p)
-            local show, color, tag = false, C.Green, ""
-            if role == "Seeker" and S.ESP_Seeker then show = true; color = C.Orange; tag = "[SEEKER]"
-            elseif role == "Hider" and S.ESP_Hider then show = true; color = C.Green; tag = "[HIDER]"
-            elseif role == "Spectator" and S.ESP_Spectator then show = true; color = C.Gold; tag = "[SPEC]" end
+            local role = getRole(p)
+            local show = false
+            local color = C.Gray
+            local tag = "[?]"
+
+            if role == "Seeker" then
+                if S.ESP_Seeker then show = true; color = C.Orange; tag = "[SEEKER]" end
+            elseif role == "Hider" then
+                if S.ESP_Hider then show = true; color = C.Green; tag = "[HIDER]" end
+            elseif role == "Spectator" then
+                if S.ESP_Spectator then show = true; color = C.Gold; tag = "[SPEC]" end
+            else
+                if S.ESP_Seeker or S.ESP_Hider then
+                    show = true
+                    color = C.Gray
+                    tag = "[?]"
+                end
+            end
 
             if show then
-                local root = p.Character.HumanoidRootPart
-                local dist = (root.Position - myPos).Magnitude
-                local text = tag .. " " .. p.DisplayName
-                if S.ESPDistance then text = text .. " [" .. math.floor(dist) .. "m]" end
-                addESP(p.Character, text, color)
+                local baseTag = tag .. " " .. p.DisplayName
+                local e = espCache[p.Character]
+                if not e then
+                    addESP(p.Character, baseTag, color)
+                    e = espCache[p.Character]
+                end
+                if e then
+                    e.BaseTag = baseTag
+                    e.Highlight.FillColor = color
+                    e.Label.TextColor3 = color
+                    local dist = (p.Character.HumanoidRootPart.Position - myPos).Magnitude
+                    e.Label.Text = S.ESPDistance and (baseTag .. " [" .. math.floor(dist) .. "m]") or baseTag
+                end
+            else
+                removeESP(p.Character)
             end
-        end
-    end
-
-    for ad, e in pairs(espCache) do
-        local pos
-        if ad:IsA("Model") then
-            local r = ad:FindFirstChild("HumanoidRootPart")
-            pos = r and r.Position
-        end
-        if pos then
-            local dist = (pos - myPos).Magnitude
-            e.Label.Text = S.ESPDistance and (e.Tag .. " [" .. math.floor(dist) .. "m]") or e.Tag
         end
     end
 end
@@ -393,8 +560,8 @@ local function updateTracers()
     local active = {}
     for _, p in ipairs(Players:GetPlayers()) do
         if p ~= LP and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
-            local role = getPlayerRole(p)
-            local show = (role == "Seeker" and S.ESP_Seeker) or (role == "Hider" and S.ESP_Hider) or (role == "Spectator" and S.ESP_Spectator)
+            local role = getRole(p)
+            local show = (role == "Seeker" and S.ESP_Seeker) or (role == "Hider" and S.ESP_Hider) or (role == "Spectator" and S.ESP_Spectator) or (role == "Unknown" and (S.ESP_Seeker or S.ESP_Hider))
             if show then
                 local root = p.Character.HumanoidRootPart
                 local dist = (root.Position - myRoot.Position).Magnitude
@@ -433,6 +600,9 @@ local function updateTracers()
     end
 end
 
+--==================================================
+-- CẢNH BÁO
+--==================================================
 AlertUI = Instance.new("ScreenGui")
 AlertUI.Name = ALERT_NAME
 AlertUI.ResetOnSpawn = false
@@ -479,7 +649,7 @@ local function updateDangerAlert()
     if not myRoot then return end
     local nearDist = math.huge
     for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LP and getPlayerRole(p) == "Seeker" and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+        if p ~= LP and getRole(p) == "Seeker" and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
             local d = (p.Character.HumanoidRootPart.Position - myRoot.Position).Magnitude
             if d < nearDist then nearDist = d end
         end
@@ -498,7 +668,7 @@ local function updateDangerAlert()
 end
 
 --==================================================
--- CHARACTER / AUTO PAINT / FREEZE / AIM / HITBOX
+-- CHARACTER MODS
 --==================================================
 local function refreshCharCache()
     table.clear(charParts)
@@ -583,6 +753,27 @@ track(RunService.Stepped:Connect(function()
     end
 end))
 
+--==================================================
+-- AUTO PAINT & FREEZE
+--==================================================
+local function findPaintTool()
+    local c = LP.Character
+    local containers = {c, LP:FindFirstChildOfClass("Backpack")}
+    for _, cont in ipairs(containers) do
+        if cont then
+            for _, obj in ipairs(cont:GetChildren()) do
+                if obj:IsA("Tool") then
+                    local tn = (obj.Name .. " " .. tostring(obj.ToolTip)):lower()
+                    if tn:find("camou") or tn:find("paint") or tn:find("color") or tn:find("skin") or tn:find("đổi màu") or tn:find("chameleon") then
+                        return obj
+                    end
+                end
+            end
+        end
+    end
+    return nil
+end
+
 local function updateAutoPaint()
     if not S.AutoPaint or unloaded then return end
     local c = char()
@@ -592,7 +783,7 @@ local function updateAutoPaint()
     local rayParams = RaycastParams.new()
     rayParams.FilterDescendantsInstances = {c}
     rayParams.FilterType = Enum.RaycastFilterType.Exclude
-    local result = Workspace:Raycast(root.Position, Vector3.new(0, -1, 0) * 20, rayParams)
+    local result = Workspace:Raycast(root.Position, Vector3.new(0, -1, 0) * 25, rayParams)
     if result and result.Instance then
         local color = result.Instance.Color
         for _, p in ipairs(c:GetDescendants()) do
@@ -601,6 +792,9 @@ local function updateAutoPaint()
             end
         end
     end
+
+    local tool = findPaintTool()
+    if tool then pcall(function() tool:Activate() end) end
 end
 
 local function updateFreeze()
@@ -608,22 +802,41 @@ local function updateFreeze()
     local c = char()
     if not c then return end
     for _, p in ipairs(c:GetDescendants()) do
-        if p:IsA("BasePart") and not p.Anchored then
-            p.Anchored = true
+        if p:IsA("BasePart") and not p.Anchored then p.Anchored = true end
+    end
+end
+
+--==================================================
+-- AIM LOCK & AUTO SHOOT & HITBOX (FIXED)
+--==================================================
+local function findShootTool()
+    local c = LP.Character
+    local containers = {c, LP:FindFirstChildOfClass("Backpack")}
+    for _, cont in ipairs(containers) do
+        if cont then
+            for _, obj in ipairs(cont:GetChildren()) do
+                if obj:IsA("Tool") then
+                    local tn = (obj.Name .. " " .. tostring(obj.ToolTip)):lower()
+                    if tn:find("gun") or tn:find("paint") or tn:find("blaster") or tn:find("shoot")
+                    or tn:find("súng") or tn:find("bắn") or tn:find("kamereon") or tn:find("color gun") then
+                        return obj
+                    end
+                end
+            end
         end
     end
+    return nil
 end
 
 local function getNearestHider()
     local myRoot = hrp()
     local cam = Workspace.CurrentCamera
     if not myRoot or not cam then return nil end
-
     local best, minScore = nil, math.huge
     local vp = cam.ViewportSize
     local center = Vector2.new(vp.X / 2, vp.Y / 2)
     for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LP and getPlayerRole(p) == "Hider" and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+        if p ~= LP and getRole(p) == "Hider" and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
             local root = p.Character.HumanoidRootPart
             local dist = (root.Position - myRoot.Position).Magnitude
             if dist <= S.ESPMaxDist then
@@ -631,8 +844,7 @@ local function getNearestHider()
                 if onScreen and screenPos.Z > 0 then
                     local sd = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
                     if sd <= S.AimFOV and sd < minScore then
-                        minScore = sd
-                        best = p
+                        minScore = sd; best = p
                     end
                 end
             end
@@ -652,18 +864,31 @@ local function updateAimLock()
         local goal = CFrame.new(cam.CFrame.Position, targetRoot.Position)
         cam.CFrame = cam.CFrame:Lerp(goal, math.clamp(S.AimSmoothness, 0.05, 1))
     end
+    if S.AutoShoot then
+        local tool = findShootTool()
+        if tool then pcall(function() tool:Activate() end) end
+    end
 end
 
 local function updateHitboxExpander()
-    if not S.HitboxExpander or unloaded then return end
+    if not S.HitboxExpander or unloaded then
+        for head, sz in pairs(origHeadSizes) do
+            if head and head.Parent then pcall(function() head.Size = sz end) end
+        end
+        table.clear(origHeadSizes)
+        return
+    end
+
     local size = Vector3.new(S.HitboxSize, S.HitboxSize, S.HitboxSize)
     for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LP and getPlayerRole(p) == "Hider" and p.Character then
+        if p ~= LP and getRole(p) == "Hider" and p.Character then
             local head = p.Character:FindFirstChild("Head")
             if head and head:IsA("BasePart") then
+                if not origHeadSizes[head] then
+                    origHeadSizes[head] = head.Size
+                end
                 pcall(function()
                     head.Size = size
-                    head.Transparency = 0.5
                     head.CanCollide = false
                 end)
             end
@@ -672,7 +897,7 @@ local function updateHitboxExpander()
 end
 
 --==================================================
--- FLY & FULLBRIGHT & LOW GFX & TELEPORT
+-- FLY & FULLBRIGHT & LOW GFX
 --==================================================
 local function clearFly()
     if flyBV then pcall(function() flyBV:Destroy() end); flyBV = nil end
@@ -800,7 +1025,7 @@ local function teleportTo(targetPos)
 end
 
 --==================================================
--- GIAO DIỆN NEON GLASS COMPACT
+-- GUI NEON GLASS COMPACT
 --==================================================
 GUI = Instance.new("ScreenGui")
 GUI.Name = GUI_NAME
@@ -815,7 +1040,6 @@ local function updateScale()
     local cam = Workspace.CurrentCamera
     if not cam then return end
     local v = cam.ViewportSize
-    -- Tự co gọn cho màn hình điện thoại
     Scale.Scale = math.clamp(math.min(v.X/480, v.Y/300), 0.68, 0.96)
 end
 updateScale()
@@ -840,7 +1064,6 @@ local function stroke(obj, color, thickness, trans)
     return s
 end
 
--- Toast container
 ToastContainer = Instance.new("Frame")
 ToastContainer.Name = "MK_Toasts"
 ToastContainer.Size = UDim2.new(0, 240, 0, 90)
@@ -852,7 +1075,6 @@ local tcl = Instance.new("UIListLayout", ToastContainer)
 tcl.Padding = UDim.new(0, 4)
 tcl.SortOrder = Enum.SortOrder.LayoutOrder
 
--- Hàm kéo thả
 local dragState = nil
 local function makeDraggable(frame, handle)
     handle.Active = true
@@ -884,9 +1106,6 @@ track(UserInputService.InputEnded:Connect(function(input)
     end
 end))
 
---==================================================
--- FAB NÚT NỔI (NEON PULSE)
---==================================================
 FAB = Instance.new("TextButton")
 FAB.Name = "FAB"
 FAB.Size = UDim2.fromOffset(42, 42)
@@ -903,29 +1122,21 @@ corner(FAB, 21)
 local fabStroke = stroke(FAB, C.Cyan, 1.6, 0.15)
 makeDraggable(FAB, FAB)
 
--- Hiệu ứng Neon nhấp nháy cho FAB
 task.spawn(function()
     while not unloaded do
         task.wait(0.8)
         if fabStroke and fabStroke.Parent then
-            TweenService:Create(fabStroke, TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
-                Transparency = 0.65
-            }):Play()
+            TweenService:Create(fabStroke, TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Transparency = 0.65}):Play()
             task.wait(0.7)
-            TweenService:Create(fabStroke, TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
-                Transparency = 0.1
-            }):Play()
+            TweenService:Create(fabStroke, TweenInfo.new(0.7, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Transparency = 0.1}):Play()
         end
     end
 end)
 
---==================================================
--- CỬA SỔ CHÍNH NHỎ GỌN
---==================================================
 Window = Instance.new("Frame")
 Window.Name = "MainWindow"
-Window.Size = UDim2.fromOffset(430, 265)
-Window.Position = UDim2.new(0.5, -215, 0.5, -132)
+Window.Size = UDim2.fromOffset(440, 270)
+Window.Position = UDim2.new(0.5, -220, 0.5, -135)
 Window.BackgroundColor3 = C.Bg
 Window.BorderSizePixel = 0
 Window.ClipsDescendants = true
@@ -934,16 +1145,14 @@ Window.Visible = false
 Window.ZIndex = 10
 Window.Parent = GUI
 corner(Window, 10)
-local winStroke = stroke(Window, C.Border, 1.2, 0.1)
+stroke(Window, C.Border, 1.2, 0.1)
 
--- Header
-local Top = Instance.new("Frame")
+local Top = Instance.new("Frame", Window)
 Top.Size = UDim2.new(1, 0, 0, 32)
 Top.BackgroundColor3 = C.Panel
 Top.BorderSizePixel = 0
 Top.Active = true
 Top.ZIndex = 11
-Top.Parent = Window
 corner(Top, 10)
 makeDraggable(Window, Top)
 
@@ -958,7 +1167,7 @@ local Title = Instance.new("TextLabel", Top)
 Title.Size = UDim2.new(0, 140, 1, 0)
 Title.Position = UDim2.fromOffset(24, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "MEGA KAMEREON • v2"
+Title.Text = "MEGA KAMEREON • v2.1"
 Title.TextColor3 = C.Text
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 10
@@ -966,8 +1175,8 @@ Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Active = false
 
 RoleBadge = Instance.new("TextLabel", Top)
-RoleBadge.Size = UDim2.fromOffset(85, 18)
-RoleBadge.Position = UDim2.new(0, 165, 0.5, -9)
+RoleBadge.Size = UDim2.fromOffset(90, 18)
+RoleBadge.Position = UDim2.new(0, 160, 0.5, -9)
 RoleBadge.BackgroundColor3 = C.Card
 RoleBadge.TextColor3 = C.Cyan
 RoleBadge.Text = "VAI TRÒ: ?"
@@ -978,7 +1187,7 @@ corner(RoleBadge, 5)
 
 FPSLabel = Instance.new("TextLabel", Top)
 FPSLabel.Size = UDim2.fromOffset(52, 18)
-FPSLabel.Position = UDim2.new(1, -96, 0.5, -9)
+FPSLabel.Position = UDim2.new(1, -98, 0.5, -9)
 FPSLabel.BackgroundTransparency = 1
 FPSLabel.TextColor3 = C.SubText
 FPSLabel.Text = "FPS: --"
@@ -999,10 +1208,9 @@ Power.ZIndex = 13
 Power.Parent = Top
 corner(Power, 5)
 
--- Sidebar gọn
 local Sidebar = Instance.new("ScrollingFrame")
 Sidebar.Position = UDim2.fromOffset(0, 32)
-Sidebar.Size = UDim2.fromOffset(76, 206)
+Sidebar.Size = UDim2.fromOffset(76, 212)
 Sidebar.BackgroundColor3 = C.Sidebar
 Sidebar.BorderSizePixel = 0
 Sidebar.ScrollBarThickness = 0
@@ -1013,7 +1221,6 @@ Sidebar.Parent = Window
 local sl = Instance.new("UIListLayout", Sidebar); sl.Padding = UDim.new(0, 4); sl.SortOrder = Enum.SortOrder.LayoutOrder
 local sp = Instance.new("UIPadding", Sidebar); sp.PaddingTop = UDim.new(0, 6); sp.PaddingLeft = UDim.new(0, 4); sp.PaddingRight = UDim.new(0, 4)
 
--- Indicator thanh phát sáng bên trái
 local ActiveIndicator = Instance.new("Frame")
 ActiveIndicator.Size = UDim2.new(0, 3, 0, 24)
 ActiveIndicator.Position = UDim2.new(0, 1, 0, 38)
@@ -1023,7 +1230,6 @@ ActiveIndicator.ZIndex = 20
 ActiveIndicator.Parent = Window
 corner(ActiveIndicator, 2)
 
--- Right body
 local Right = Instance.new("Frame")
 Right.Position = UDim2.fromOffset(76, 32)
 Right.Size = UDim2.new(1, -76, 1, -58)
@@ -1048,7 +1254,6 @@ bp.PaddingLeft = UDim.new(0, 6); bp.PaddingRight = UDim.new(0, 6)
 bp.PaddingTop = UDim.new(0, 6); bp.PaddingBottom = UDim.new(0, 8)
 local bl = Instance.new("UIListLayout", Body); bl.Padding = UDim.new(0, 5); bl.SortOrder = Enum.SortOrder.LayoutOrder
 
--- Bottom quick bar
 local Bottom = Instance.new("Frame")
 Bottom.Position = UDim2.new(0, 76, 1, -26)
 Bottom.Size = UDim2.new(1, -76, 0, 26)
@@ -1063,7 +1268,7 @@ btl.VerticalAlignment = Enum.VerticalAlignment.Center
 btl.Padding = UDim.new(0, 4)
 
 --==================================================
--- UI BUILDERS (NEON STYLE)
+-- UI BUILDERS
 --==================================================
 local function syncToggles()
     for _, r in pairs(toggleCallbacks) do pcall(r) end
@@ -1092,7 +1297,6 @@ local function grid()
     return f
 end
 
--- Toggle Switch dạng thẻ kính + công tắc trượt
 local function toggle(parent, label, key, cb)
     local card = Instance.new("Frame", parent)
     card.Size = UDim2.fromScale(1, 1)
@@ -1139,7 +1343,7 @@ local function toggle(parent, label, key, cb)
         local goalStroke = on and C.Cyan or C.Border
         local goalStrokeTrans = on and 0.1 or 0.45
         if anim then
-            TweenService:Create(track, TweenInfo.new(0.18, Enum.EasingStyle.Quad), {BackgroundColor3 = goalTrack}):Play()
+            TweenService:Create(track, TweenInfo.new(0.18), {BackgroundColor3 = goalTrack}):Play()
             TweenService:Create(knob, TweenInfo.new(0.18, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Position = goalKnob}):Play()
             TweenService:Create(st, TweenInfo.new(0.18), {Color = goalStroke, Transparency = goalStrokeTrans}):Play()
         else
@@ -1151,8 +1355,7 @@ local function toggle(parent, label, key, cb)
     end
     render(false)
     toggleCallbacks[key] = function()
-        on = S[key]
-        render(true)
+        on = S[key]; render(true)
     end
 
     hit.MouseButton1Click:Connect(function()
@@ -1187,12 +1390,6 @@ local function action(parent, label, cb, color)
     end)
     b.MouseLeave:Connect(function()
         TweenService:Create(b, TweenInfo.new(0.12), {BackgroundColor3 = C.Card}):Play()
-    end)
-    b.MouseButton1Down:Connect(function()
-        TweenService:Create(b, TweenInfo.new(0.08), {Size = UDim2.new(0.95, 0, 0.92, 0)}):Play()
-    end)
-    b.MouseButton1Up:Connect(function()
-        TweenService:Create(b, TweenInfo.new(0.1, Enum.EasingStyle.Back), {Size = UDim2.fromScale(1, 1)}):Play()
     end)
     b.MouseButton1Click:Connect(function()
         if cb then pcall(cb) end
@@ -1244,25 +1441,28 @@ local function clearBody()
 end
 
 --==================================================
--- CÁC TAB
+-- TABS
 --==================================================
+local tabs = {"ESP", "HIDER", "SEEKER", "DEBUG", "BẢO VỆ"}
 local sideButtons = {}
 local currentTab = "ESP"
-local tabHeight = 24
 
 local function renderTab(tab)
     currentTab = tab
     clearBody()
-    for name, b in pairs(sideButtons) do
-        local act = (name == tab)
-        b.BackgroundColor3 = act and C.Card or C.Sidebar
-        b.TextColor3 = act and C.Cyan or C.SubText
-        if act then
-            TweenService:Create(ActiveIndicator, TweenInfo.new(0.18, Enum.EasingStyle.Quad), {
-                Position = UDim2.new(0, 1, 0, b.AbsolutePosition.Y - Sidebar.AbsolutePosition.Y + 32 + 4)
-            }):Play()
+    local activeIdx = 0
+    for i, name in ipairs(tabs) do
+        if name == tab then activeIdx = i - 1 end
+        local b = sideButtons[name]
+        if b then
+            local act = (name == tab)
+            b.BackgroundColor3 = act and C.Card or C.Sidebar
+            b.TextColor3 = act and C.Cyan or C.SubText
         end
     end
+    TweenService:Create(ActiveIndicator, TweenInfo.new(0.18, Enum.EasingStyle.Quad), {
+        Position = UDim2.new(0, 1, 0, 38 + activeIdx * 28)
+    }):Play()
 
     if tab == "ESP" then
         groupTitle("HIỂN THỊ NGƯỜI CHƠI")
@@ -1283,9 +1483,10 @@ local function renderTab(tab)
             clearESP(); clearTracers(); syncToggles()
             toast("ESP", "Đã tắt toàn bộ ESP", C.Red)
         end, C.Red)
-        action(g2, "Quét lại ESP", function()
+        action(g2, "Quét lại vai trò & ESP", function()
+            refreshRoleCache(true)
             clearESP(); updateESP()
-            toast("ESP", "Đã quét lại người chơi", C.Cyan)
+            toast("ESP", "Đã quét lại vai trò & ESP", C.Cyan)
         end, C.Cyan)
 
     elseif tab == "HIDER" then
@@ -1337,10 +1538,13 @@ local function renderTab(tab)
         end)
 
     elseif tab == "SEEKER" then
-        groupTitle("AIM LOCK")
+        groupTitle("AIM LOCK & BẮN")
         local g = grid()
         toggle(g, "Khóa mục tiêu", "AimLock", function(v)
             toast("Aim", v and "Đã bật Aim Lock" or "Đã tắt Aim Lock", v and C.Purple or C.SubText)
+        end)
+        toggle(g, "Auto Shoot", "AutoShoot", function(v)
+            toast("Shoot", v and "Đã bật tự động bắn" or "Đã tắt tự động bắn", v and C.Gold or C.SubText)
         end)
         choices("TẦM FOV", {60, 120, 180, 260}, "AimFOV")
         choices("ĐỘ MƯỢT", {0.05, 0.15, 0.3, 0.6}, "AimSmoothness")
@@ -1368,6 +1572,77 @@ local function renderTab(tab)
                 toast("Teleport", "Đã tới " .. p.DisplayName, C.Cyan)
             end
         end, C.Cyan)
+
+    elseif tab == "DEBUG" then
+        groupTitle("DANH SÁCH NGƯỜI CHƠI & VAI TRÒ")
+        local scroll = Instance.new("ScrollingFrame", Body)
+        scroll.Size = UDim2.new(1, 0, 0, 130)
+        scroll.BackgroundColor3 = C.Card
+        scroll.BorderSizePixel = 0
+        scroll.ScrollBarThickness = 2
+        scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        scroll.CanvasSize = UDim2.new()
+        corner(scroll, 6)
+        stroke(scroll, C.Border, 1, 0.4)
+        local list = Instance.new("UIListLayout", scroll)
+        list.Padding = UDim.new(0, 2)
+        local pad = Instance.new("UIPadding", scroll)
+        pad.PaddingLeft = UDim.new(0, 4); pad.PaddingTop = UDim.new(0, 2)
+
+        local function refreshPlayerList(sc)
+            if not sc or not sc.Parent then return end
+            for _, ch in ipairs(sc:GetChildren()) do
+                if ch:IsA("TextLabel") then ch:Destroy() end
+            end
+            for _, pl in ipairs(Players:GetPlayers()) do
+                local role = getRole(pl)
+                local tools = {}
+                local c = pl.Character
+                if c then
+                    for _, obj in ipairs(c:GetChildren()) do
+                        if obj:IsA("Tool") then table.insert(tools, obj.Name) end
+                    end
+                end
+                local bp2 = pl:FindFirstChildOfClass("Backpack")
+                if bp2 then
+                    for _, obj in ipairs(bp2:GetChildren()) do
+                        if obj:IsA("Tool") then table.insert(tools, obj.Name) end
+                    end
+                end
+                local lbl = Instance.new("TextLabel", sc)
+                lbl.Size = UDim2.new(1, -4, 0, 16)
+                lbl.BackgroundTransparency = 1
+                lbl.Text = string.format("%s | %s | Tools: %s", pl.Name, role, #tools > 0 and table.concat(tools, ",") or "-")
+                lbl.TextColor3 = role == "Seeker" and C.Orange or (role == "Hider" and C.Green or C.SubText)
+                lbl.Font = Enum.Font.Gotham
+                lbl.TextSize = 8
+                lbl.TextXAlignment = Enum.TextXAlignment.Left
+            end
+        end
+        refreshPlayerList(scroll)
+
+        groupTitle("THAO TÁC DEBUG")
+        local gDebug = grid()
+        action(gDebug, "Quét lại vai trò", function()
+            refreshRoleCache(true)
+            refreshPlayerList(scroll)
+            toast("Debug", "Đã quét lại vai trò", C.Cyan)
+        end, C.Cyan)
+        action(gDebug, "Test ESP tất cả", function()
+            S.ESP_Seeker = true; S.ESP_Hider = true; S.ESP_Spectator = true
+            clearESP(); updateESP(); syncToggles()
+            toast("Test", "ESP bật cho tất cả mọi người", C.Cyan)
+        end, C.Cyan)
+
+        debugRefreshId = debugRefreshId + 1
+        local myId = debugRefreshId
+        task.spawn(function()
+            while not unloaded and debugRefreshId == myId and currentTab == "DEBUG" do
+                task.wait(1.5)
+                if debugRefreshId ~= myId or currentTab ~= "DEBUG" then break end
+                refreshPlayerList(scroll)
+            end
+        end)
 
     elseif tab == "BẢO VỆ" then
         groupTitle("ANTI-BAN")
@@ -1409,7 +1684,6 @@ local function renderTab(tab)
     end
 end
 
-local tabs = {"ESP", "HIDER", "SEEKER", "BẢO VỆ"}
 for i, name in ipairs(tabs) do
     local b = Instance.new("TextButton", Sidebar)
     b.Size = UDim2.new(1, 0, 0, 24)
@@ -1469,9 +1743,6 @@ quickButton("SÁNG", function()
     syncToggles()
 end)
 
---==================================================
--- HUD NHỎ GỌN (GLASS PILL)
---==================================================
 HUD = Instance.new("Frame", GUI)
 HUD.Size = UDim2.fromOffset(130, 34)
 HUD.Position = UDim2.new(0, 10, 1, -44)
@@ -1489,18 +1760,15 @@ HUDText.Font = Enum.Font.GothamBold
 HUDText.TextSize = 8
 HUDText.TextWrapped = true
 
---==================================================
--- MỞ/ĐÓNG CỬA SỔ CÓ HIỆU ỨNG SCALE
---==================================================
 local uiOpen = false
 local function setWindowOpen(open)
     uiOpen = open
     if open then
         Window.Visible = true
         Window.Size = UDim2.fromOffset(0, 0)
-        Window.Position = UDim2.new(0.5, -215, 0.5, -132)
+        Window.Position = UDim2.new(0.5, -220, 0.5, -135)
         TweenService:Create(Window, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-            Size = UDim2.fromOffset(430, 265)
+            Size = UDim2.fromOffset(440, 270)
         }):Play()
         FAB.Text = "−"
         FAB.TextColor3 = C.Purple
@@ -1598,6 +1866,10 @@ local function unloadHub()
     S.ESP_Seeker = false; S.ESP_Hider = false; S.ESP_Spectator = false
     S.Tracer = false; S.DangerAlert = false
     clearESP(); clearTracers(); clearFly()
+    for head, sz in pairs(origHeadSizes) do
+        if head and head.Parent then pcall(function() head.Size = sz end) end
+    end
+    table.clear(origHeadSizes)
     if S.Fullbright then setFullbright(false) end
     if S.LowGFX then toggleLowGFX(false) end
     for _, conn in ipairs(connections) do pcall(function() conn:Disconnect() end) end
@@ -1605,7 +1877,7 @@ local function unloadHub()
     if GUI then pcall(function() GUI:Destroy() end) end
     if AlertUI then pcall(function() AlertUI:Destroy() end) end
     _G.MK_Unload = nil
-    print("[Mega Kamereon v2.0] Đã gỡ Hub sạch.")
+    print("[Mega Kamereon v2.1] Đã gỡ Hub sạch.")
 end
 _G.MK_Unload = unloadHub
 
@@ -1636,6 +1908,7 @@ end))
 
 track(Players.PlayerRemoving:Connect(function(p)
     removeESP(p)
+    roleCache[p] = nil
 end))
 
 track(RunService.RenderStepped:Connect(function()
@@ -1700,7 +1973,7 @@ track(RunService.Heartbeat:Connect(function()
         lastHud = now
         local h = hum()
         local root = hrp()
-        local role = getPlayerRole(LP)
+        local role = getRole(LP)
         local roleVN = role == "Seeker" and "THỢ SĂN" or (role == "Hider" and "TẮC KÈ" or (role == "Spectator" and "KHÁN GIẢ" or "?"))
         if RoleBadge then
             RoleBadge.Text = "VAI TRÒ: " .. roleVN
@@ -1716,32 +1989,31 @@ track(RunService.Heartbeat:Connect(function()
                 h and math.floor(h.WalkSpeed) or 0,
                 root and math.floor(root.Position.Y) or 0
             )
-            if S.BlockedCount > 0 then
-                hud = hud .. " | Chặn:" .. S.BlockedCount
-            end
+            if S.BlockedCount > 0 then hud = hud .. " | Chặn:" .. S.BlockedCount end
             HUDText.Text = hud
         end
     end
 end))
 
---==================================================
--- KHỞI TẠO
---==================================================
+-- Khởi tạo
 local okInit, errInit = pcall(function()
     refreshCharCache()
+    scanGlobalRoles(true)
+    task.wait(0.4)
+    refreshRoleCache(true)
     renderTab("ESP")
     setWindowOpen(true)
 end)
 
 if okInit then
-    print("[Mega Kamereon Hub v2.0] Đã tải thành công! Bấm ⚡ để mở/đóng menu.")
+    print("[Mega Kamereon Hub v2.1 FIXED] Đã tải thành công! Bấm ⚡ để mở/đóng.")
     task.delay(0.4, function()
         if not unloaded then
-            toast("Mega Kamereon v2.0", "Neon Glass UI đã sẵn sàng!", C.Cyan)
+            toast("Mega Kamereon v2.1", "Đã sửa ESP & Role. Mở tab DEBUG để kiểm tra vai trò.", C.Cyan)
         end
     end)
 else
-    warn("[Mega Kamereon v2.0] Lỗi khởi tạo: " .. tostring(errInit))
+    warn("[Mega Kamereon v2.1] Lỗi khởi tạo: " .. tostring(errInit))
 end
 
 task.delay(1.2, function()
