@@ -1,8 +1,8 @@
 --[[
-    MEGA KAMEREON HUB v3.3 FINAL
+    MEGA KAMEREON HUB v3.4 - PREMIUM GLASS UI (CENTERED + FONTS + IMAGES + SETTINGS)
     Tương thích: Delta Executor (Mobile + PC) | Tiếng Việt
     Key System: FREETKL-XXXX-XXXX | Link4M API | GitHub Pages getkey.html
-    Features: ESP Seeker/Hider | True Invisible | AimLock+AutoShoot | Freeze | Hitbox | Fly | Anti-Ban
+    Tính năng: ESP | HIDER | SEEKER | CÀI ĐẶT | DEBUG | ANTI-BAN
 ]]
 
 local Players = game:GetService("Players")
@@ -12,7 +12,6 @@ local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
-local CollectionService = game:GetService("CollectionService")
 local HttpService = game:GetService("HttpService")
 
 local LP = Players.LocalPlayer
@@ -20,24 +19,19 @@ local PG = LP:WaitForChild("PlayerGui")
 
 local GUI_NAME = "MegaKamereonGui"
 local ALERT_NAME = "MK_Alert"
-local CONFIG_FILE = "mega_kamereon_v33_config.json"
-local KEY_FILE = "mega_kamereon_v33_key.json"
+local CONFIG_FILE = "mega_kamereon_v34_config.json"
+local KEY_FILE = "mega_kamereon_v34_key.json"
 local KEY_DB_FILE = "mega_kamereon_keys_db.json"
 
 --==================================================
 -- CẤU HÌNH KEY / LINK4M
 --==================================================
-local LINK4M_TOKEN = "6b300e2dbc04c542f6015c9c" -- ĐỔI TOKEN MỚI SAU KHI RESET
+local LINK4M_TOKEN = "6b300e2dbc04c542f6015c9c" -- ĐỔI TOKEN MỚI NẾU ĐÃ RESET
 local KEY_DISPLAY_BASE = "https://nvtzzz190213-oss.github.io/hide-and-seek-script/getkey.html"
 local KEY_TTL_SECONDS = 900 -- 15 phút
 
-local FALLBACK_KEYS = {
-    ["FREETKL-DEMO-2026"] = "VIP",
-    ["KAMEREON2026"] = "VIP",
-    ["MEGAKEY"] = "VIP",
-    ["DELTAVIP"] = "VIP",
-    ["FREEKEY123"] = "USER"
-}
+-- Không để key mẫu công khai
+local FALLBACK_KEYS = {}
 
 -- Gỡ bản cũ nếu chạy lại
 pcall(function()
@@ -49,8 +43,16 @@ pcall(function()
 end)
 
 --==================================================
--- THEME
+-- THEME ĐỘNG (Đổi màu bằng Tab Cài Đặt)
 --==================================================
+local THEMES = {
+    Cyan   = Color3.fromRGB(0, 229, 255),
+    Purple = Color3.fromRGB(168, 85, 247),
+    Green  = Color3.fromRGB(34, 197, 94),
+    Gold   = Color3.fromRGB(250, 204, 21),
+    Red    = Color3.fromRGB(239, 68, 68)
+}
+
 local C = {
     Bg        = Color3.fromRGB(12, 14, 22),
     Panel     = Color3.fromRGB(17, 20, 32),
@@ -58,8 +60,8 @@ local C = {
     CardHover = Color3.fromRGB(33, 39, 60),
     Sidebar   = Color3.fromRGB(15, 18, 28),
     Border    = Color3.fromRGB(42, 50, 74),
-    Cyan      = Color3.fromRGB(0, 229, 255),
-    Purple    = Color3.fromRGB(168, 85, 247),
+    Accent    = THEMES.Cyan,
+    Accent2   = THEMES.Purple,
     Green     = Color3.fromRGB(34, 197, 94),
     Red       = Color3.fromRGB(239, 68, 68),
     Orange    = Color3.fromRGB(255, 140, 0),
@@ -68,6 +70,32 @@ local C = {
     SubText   = Color3.fromRGB(148, 163, 184),
     Gray      = Color3.fromRGB(190, 195, 205)
 }
+
+local UI_CFG = {
+    ScaleMode = "Vừa",       -- Nhỏ / Vừa / Lớn
+    ThemeName = "Cyan",      -- Cyan / Purple / Green / Gold / Red
+    GlassMode = "Kính",      -- Đậm / Kính / Mờ
+    FontMode  = "Gotham",    -- Gotham / Fredoka / Code
+    ShowBanner = true,
+    ShowAvatar = true,
+    ToggleKey  = "RightShift"
+}
+
+local FONTS = {
+    Gotham  = { Title = Enum.Font.GothamBlack, Body = Enum.Font.GothamMedium, Bold = Enum.Font.GothamBold },
+    Fredoka = { Title = Enum.Font.FredokaOne,  Body = Enum.Font.Gotham,       Bold = Enum.Font.FredokaOne },
+    Code    = { Title = Enum.Font.Code,        Body = Enum.Font.Code,         Bold = Enum.Font.Code }
+}
+
+local function getFonts()
+    return FONTS[UI_CFG.FontMode] or FONTS.Gotham
+end
+
+local function getGlassTransparency()
+    if UI_CFG.GlassMode == "Đậm" then return 0.02
+    elseif UI_CFG.GlassMode == "Mờ" then return 0.25
+    else return 0.10 end -- Kính
+end
 
 local S = {
     ESP_Seeker = true, ESP_Hider = true, ESPDistance = true, ESPMaxDist = 500,
@@ -121,52 +149,53 @@ local function log(msg)
 end
 
 --==================================================
--- TOAST & UTILS
+-- TOAST & HTTP UTILS
 --==================================================
 local function toast(title, msg, color)
     if not ToastContainer or unloaded then return end
-    color = color or C.Cyan
+    color = color or C.Accent
     local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(1, -16, 0, 40)
+    frame.Size = UDim2.new(1, -16, 0, 42)
     frame.BackgroundColor3 = C.Panel
-    frame.BackgroundTransparency = 0.08
+    frame.BackgroundTransparency = 0.06
     frame.ZIndex = 200
     frame.Parent = ToastContainer
-    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
     local st = Instance.new("UIStroke", frame)
-    st.Color = color; st.Thickness = 1.2; st.Transparency = 0.3
+    st.Color = color; st.Thickness = 1.2; st.Transparency = 0.25
 
     local bar = Instance.new("Frame", frame)
-    bar.Size = UDim2.new(0, 3, 1, -12)
-    bar.Position = UDim2.new(0, 6, 0, 6)
+    bar.Size = UDim2.new(0, 3, 1, -14)
+    bar.Position = UDim2.new(0, 7, 0, 7)
     bar.BackgroundColor3 = color; bar.BorderSizePixel = 0
     Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
 
+    local f = getFonts()
     local t1 = Instance.new("TextLabel", frame)
     t1.BackgroundTransparency = 1
-    t1.Position = UDim2.new(0, 16, 0, 3)
-    t1.Size = UDim2.new(1, -20, 0, 16)
+    t1.Position = UDim2.new(0, 17, 0, 4)
+    t1.Size = UDim2.new(1, -22, 0, 16)
     t1.Text = title; t1.TextColor3 = C.Text
-    t1.Font = Enum.Font.GothamBold; t1.TextSize = 11
+    t1.Font = f.Bold; t1.TextSize = 11
     t1.TextXAlignment = Enum.TextXAlignment.Left
 
     local t2 = Instance.new("TextLabel", frame)
     t2.BackgroundTransparency = 1
-    t2.Position = UDim2.new(0, 16, 0, 19)
-    t2.Size = UDim2.new(1, -20, 0, 15)
+    t2.Position = UDim2.new(0, 17, 0, 20)
+    t2.Size = UDim2.new(1, -22, 0, 16)
     t2.Text = msg; t2.TextColor3 = C.SubText
-    t2.Font = Enum.Font.Gotham; t2.TextSize = 9
+    t2.Font = f.Body; t2.TextSize = 9
     t2.TextXAlignment = Enum.TextXAlignment.Left
 
-    frame.Position = UDim2.new(0, 0, 0, -50)
+    frame.Position = UDim2.new(0, 0, 0, -54)
     TweenService:Create(frame, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
         Position = UDim2.new(0, 0, 0, 4)
     }):Play()
 
-    task.delay(2.4, function()
+    task.delay(2.6, function()
         if not frame.Parent then return end
         TweenService:Create(frame, TweenInfo.new(0.22), {
-            Position = UDim2.new(0, 0, 0, -50), BackgroundTransparency = 1
+            Position = UDim2.new(0, 0, 0, -54), BackgroundTransparency = 1
         }):Play()
         task.wait(0.22); frame:Destroy()
     end)
@@ -181,11 +210,7 @@ end
 local function httpGetRaw(url)
     if type(request) == "function" then
         local ok, resp = pcall(function()
-            return request({
-                Url = url,
-                Method = "GET",
-                Headers = { ["User-Agent"] = "Mozilla/5.0" }
-            })
+            return request({ Url = url, Method = "GET", Headers = { ["User-Agent"] = "Mozilla/5.0" } })
         end)
         if ok and resp and type(resp.Body) == "string" then return resp.Body end
     end
@@ -212,7 +237,7 @@ local function copyToClipboard(text)
 end
 
 --==================================================
--- KEY SYSTEM
+-- KEY SYSTEM (KHÔNG LỘ KEY TRÊN UI)
 --==================================================
 local function normalizeKey(k)
     if type(k) ~= "string" then return "" end
@@ -255,6 +280,12 @@ local function saveKey(k)
     if ok then pcall(writefile, KEY_FILE, enc) end
 end
 
+local function clearSavedKey()
+    if type(writefile) == "function" then
+        pcall(writefile, KEY_FILE, "{}")
+    end
+end
+
 local function loadSavedKey()
     if type(isfile) ~= "function" or type(readfile) ~= "function" then return nil end
     local okE, exists = pcall(isfile, KEY_FILE)
@@ -262,7 +293,7 @@ local function loadSavedKey()
     local okR, raw = pcall(readfile, KEY_FILE)
     if not okR or type(raw) ~= "string" then return nil end
     local okD, data = pcall(function() return HttpService:JSONDecode(raw) end)
-    if okD and type(data) == "table" and data.key then
+    if okD and type(data) == "table" and data.key and data.key ~= "" then
         return normalizeKey(data.key)
     end
     return nil
@@ -270,8 +301,7 @@ end
 
 local function createLink4M(longUrl)
     local target = urlEncode(longUrl)
-    local apiUrl = ("https://link4m.co/api-shorten/v2?api=%s&url=%s")
-        :format(LINK4M_TOKEN, target)
+    local apiUrl = ("https://link4m.co/api-shorten/v2?api=%s&url=%s"):format(LINK4M_TOKEN, target)
     local raw = httpGetRaw(apiUrl)
     if not raw then return nil, "Không kết nối được Link4M" end
     local ok, data = pcall(function() return HttpService:JSONDecode(raw) end)
@@ -286,7 +316,6 @@ local function isValidKey(rawKey)
     local nk = normalizeKey(rawKey)
     if nk == "" then return false, nil, "empty" end
 
-    -- 1) Key sinh trong phiên này / lưu DB máy
     if keyDB[nk] then
         local info = keyDB[nk]
         if info.expires and info.expires < os.time() then
@@ -294,10 +323,12 @@ local function isValidKey(rawKey)
             saveKeyDB(keyDB)
             return false, nil, "expired"
         end
+        if info.linkCreated == false then
+            return false, nil, "invalid"
+        end
         return true, info.tier or "USER", nil
     end
 
-    -- 2) Key fallback nội bộ
     if FALLBACK_KEYS[nk] then
         return true, FALLBACK_KEYS[nk], nil
     end
@@ -306,45 +337,7 @@ local function isValidKey(rawKey)
 end
 
 --==================================================
--- CONFIG
---==================================================
-local function saveConfig()
-    if type(writefile) ~= "function" then toast("Config", "Không hỗ trợ writefile", C.Red); return end
-    local data = {
-        ESP_Seeker = S.ESP_Seeker, ESP_Hider = S.ESP_Hider,
-        ESPDistance = S.ESPDistance, ESPMaxDist = S.ESPMaxDist,
-        Tracer = S.Tracer, DangerAlert = S.DangerAlert, AlertDist = S.AlertDist,
-        TrueInvisible = S.TrueInvisible, Freeze = S.Freeze, AutoEscape = S.AutoEscape,
-        AimLock = S.AimLock, AutoShoot = S.AutoShoot, AimFOV = S.AimFOV,
-        HitboxExpander = S.HitboxExpander, HitboxSize = S.HitboxSize,
-        WalkEnabled = S.WalkEnabled, WalkSpeed = S.WalkSpeed,
-        JumpEnabled = S.JumpEnabled, JumpPower = S.JumpPower,
-        InfiniteJump = S.InfiniteJump, Noclip = S.Noclip,
-        FlySpeed = S.FlySpeed, AntiAFK = S.AntiAFK, AntiVoid = S.AntiVoid, AntiKick = S.AntiKick
-    }
-    local ok, encoded = pcall(function() return HttpService:JSONEncode(data) end)
-    if ok then
-        local wOk = pcall(writefile, CONFIG_FILE, encoded)
-        toast("Config", wOk and "Đã lưu cấu hình" or "Lỗi ghi file", wOk and C.Green or C.Red)
-    end
-end
-
-local function loadConfig()
-    if type(isfile) ~= "function" or type(readfile) ~= "function" then return false end
-    local okE, exists = pcall(isfile, CONFIG_FILE)
-    if not okE or not exists then return false end
-    local okR, raw = pcall(readfile, CONFIG_FILE)
-    if not okR or type(raw) ~= "string" then return false end
-    local okD, data = pcall(function() return HttpService:JSONDecode(raw) end)
-    if not okD or type(data) ~= "table" then return false end
-    for k, v in pairs(data) do
-        if S[k] ~= nil then S[k] = v end
-    end
-    return true
-end
-
---==================================================
--- ROLE DETECTION (Gun = Seeker, else Hider)
+-- ROLE DETECTION
 --==================================================
 local GUN_KW = {"gun","súng","sung","paint","blaster","rpg","shoot","weapon","vũ khí","vu khi","shotgun","rifle","pistol"}
 
@@ -383,9 +376,7 @@ local function refreshRoles(force)
     lastRoleUpdate = now
     for _, pl in ipairs(Players:GetPlayers()) do
         local role = "Hider"
-        if findPlayerGun(pl) then
-            role = "Seeker"
-        end
+        if findPlayerGun(pl) then role = "Seeker" end
         roleCache[pl] = role
     end
 end
@@ -434,10 +425,11 @@ local function addESP(charModel, baseTag, color)
     bb.MaxDistance = S.ESPMaxDist
     bb.Parent = charModel
 
+    local f = getFonts()
     local lbl = Instance.new("TextLabel")
     lbl.Size = UDim2.fromScale(1,1)
     lbl.BackgroundTransparency = 1
-    lbl.Font = Enum.Font.GothamBold
+    lbl.Font = f.Bold
     lbl.TextSize = 10
     lbl.TextStrokeTransparency = 0.2
     lbl.TextStrokeColor3 = Color3.new(0,0,0)
@@ -610,7 +602,7 @@ local function updateDangerAlert()
 end
 
 --==================================================
--- CHARACTER MODS
+-- CHAR MODS / INVIS / AIMLOCK / FLY / TELE
 --==================================================
 local function refreshCharCache()
     table.clear(charParts)
@@ -713,9 +705,7 @@ local function forceCharMods()
 
     local h = hum()
     if h then
-        if S.WalkEnabled and not S.BurstActive and h.WalkSpeed ~= S.WalkSpeed then
-            h.WalkSpeed = S.WalkSpeed
-        end
+        if S.WalkEnabled and not S.BurstActive and h.WalkSpeed ~= S.WalkSpeed then h.WalkSpeed = S.WalkSpeed end
         if S.JumpEnabled then
             h.UseJumpPower = true
             if h.JumpPower ~= S.JumpPower then h.JumpPower = S.JumpPower end
@@ -739,14 +729,10 @@ local function clickGameButton(keywords)
                     if txt:find(kw, 1, true) or obj.Name:lower():find(kw, 1, true) then
                         pcall(function()
                             if type(firesignal) == "function" then
-                                firesignal(obj.MouseButton1Click)
-                                firesignal(obj.Activated)
-                            else
-                                obj:Activate()
-                            end
+                                firesignal(obj.MouseButton1Click); firesignal(obj.Activated)
+                            else obj:Activate() end
                         end)
-                        count += 1
-                        break
+                        count += 1; break
                     end
                 end
             end
@@ -755,14 +741,10 @@ local function clickGameButton(keywords)
     return count
 end
 
---==================================================
--- AIMLOCK & SHOOT & HITBOX
---==================================================
 local function equipGun()
     local gun = findPlayerGun(LP)
     if not gun then return nil end
-    local c = char()
-    local h = hum()
+    local c = char(); local h = hum()
     if c and h and gun.Parent ~= c then pcall(function() h:EquipTool(gun) end) end
     return gun
 end
@@ -856,9 +838,6 @@ local function updateHitbox()
     end
 end
 
---==================================================
--- AUTO ESCAPE & FLY & TELEPORT
---==================================================
 local lastEscapeCheck = 0
 local function updateAutoEscape()
     if not S.AutoEscape or unloaded or localRole() == "Seeker" then return end
@@ -901,13 +880,9 @@ local function updateFly()
     if not flyBV or flyBV.Parent ~= root then
         clearFly()
         flyBV = Instance.new("BodyVelocity")
-        flyBV.MaxForce = Vector3.new(1e5,1e5,1e5)
-        flyBV.P = 1e5
-        flyBV.Parent = root
+        flyBV.MaxForce = Vector3.new(1e5,1e5,1e5); flyBV.P = 1e5; flyBV.Parent = root
         flyBG = Instance.new("BodyGyro")
-        flyBG.MaxTorque = Vector3.new(1e5,1e5,1e5)
-        flyBG.P = 1e4
-        flyBG.Parent = root
+        flyBG.MaxTorque = Vector3.new(1e5,1e5,1e5); flyBG.P = 1e4; flyBG.Parent = root
         h.PlatformStand = true
     end
     local cam = Workspace.CurrentCamera
@@ -931,7 +906,7 @@ local function teleportTo(pos)
 end
 
 --==================================================
--- GUI
+-- GIAO DIỆN CHÍNH (CĂN GIỮA + FONT + ẢNH)
 --==================================================
 GUI = Instance.new("ScreenGui")
 GUI.Name = GUI_NAME
@@ -946,7 +921,11 @@ local function updateScale()
     local cam = Workspace.CurrentCamera
     if not cam then return end
     local v = cam.ViewportSize
-    Scale.Scale = math.clamp(math.min(v.X/480, v.Y/320), 0.68, 0.96)
+    local base = math.clamp(math.min(v.X/480, v.Y/320), 0.68, 0.96)
+    local mult = 1
+    if UI_CFG.ScaleMode == "Nhỏ" then mult = 0.85
+    elseif UI_CFG.ScaleMode == "Lớn" then mult = 1.15 end
+    Scale.Scale = base * mult
 end
 updateScale()
 if Workspace.CurrentCamera then
@@ -970,10 +949,18 @@ local function stroke(obj, color, thickness, trans)
     return s
 end
 
+local function gradient(obj, c1, c2, rot)
+    local g = Instance.new("UIGradient")
+    g.Color = ColorSequence.new(c1 or C.Accent, c2 or C.Accent2)
+    g.Rotation = rot or 0
+    g.Parent = obj
+    return g
+end
+
 ToastContainer = Instance.new("Frame")
 ToastContainer.Name = "MK_Toasts"
-ToastContainer.Size = UDim2.new(0, 240, 0, 90)
-ToastContainer.Position = UDim2.new(0.5, -120, 0, 46)
+ToastContainer.Size = UDim2.new(0, 260, 0, 90)
+ToastContainer.Position = UDim2.new(0.5, -130, 0, 46)
 ToastContainer.BackgroundTransparency = 1
 ToastContainer.ZIndex = 199
 ToastContainer.Parent = GUI
@@ -994,15 +981,11 @@ local function makeDraggable(frame, handle)
         end
     end))
 end
-
 track(UserInputService.InputChanged:Connect(function(input)
     if not dragState then return end
     if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
         local d = input.Position - dragState.startInput
-        dragState.frame.Position = UDim2.new(
-            dragState.startPos.X.Scale, dragState.startPos.X.Offset + d.X,
-            dragState.startPos.Y.Scale, dragState.startPos.Y.Offset + d.Y
-        )
+        dragState.frame.Position = UDim2.new(dragState.startPos.X.Scale, dragState.startPos.X.Offset + d.X, dragState.startPos.Y.Scale, dragState.startPos.Y.Offset + d.Y)
     end
 end))
 track(UserInputService.InputEnded:Connect(function(input)
@@ -1012,93 +995,100 @@ track(UserInputService.InputEnded:Connect(function(input)
 end))
 
 --==================================================
--- KEY WINDOW
+-- KEY WINDOW (CĂN GIỮA)
 --==================================================
 KeyWindow = Instance.new("Frame", GUI)
 KeyWindow.Name = "KeyWindow"
-KeyWindow.Size = UDim2.fromOffset(340, 300)
-KeyWindow.Position = UDim2.new(0.5, -170, 0.5, -150)
+KeyWindow.AnchorPoint = Vector2.new(0.5, 0.5)
+KeyWindow.Position = UDim2.new(0.5, 0, 0.5, 0)
+KeyWindow.Size = UDim2.fromOffset(360, 310)
 KeyWindow.BackgroundColor3 = C.Bg
+KeyWindow.BackgroundTransparency = 0.05
 KeyWindow.BorderSizePixel = 0
 KeyWindow.Active = true
 KeyWindow.ZIndex = 150
-corner(KeyWindow, 12)
-stroke(KeyWindow, C.Cyan, 1.4, 0.15)
+corner(KeyWindow, 16)
+stroke(KeyWindow, C.Accent, 1.4, 0.1)
 makeDraggable(KeyWindow, KeyWindow)
 
+-- Banner mờ cho KeyWindow
+local kBg = Instance.new("ImageLabel", KeyWindow)
+kBg.Size = UDim2.fromScale(1, 1)
+kBg.BackgroundTransparency = 1
+kBg.Image = "rbxassetid://13506125449"
+kBg.ImageTransparency = 0.9
+kBg.ScaleType = Enum.ScaleType.Crop
+kBg.ZIndex = 150
+corner(kBg, 16)
+
 local kTitle = Instance.new("TextLabel", KeyWindow)
-kTitle.Size = UDim2.new(1, 0, 0, 32)
+kTitle.Size = UDim2.new(1, 0, 0, 36)
 kTitle.BackgroundColor3 = C.Panel
+kTitle.BackgroundTransparency = 0.1
 kTitle.Text = "🔑  MEGA KAMEREON • KEY SYSTEM"
-kTitle.TextColor3 = C.Cyan
-kTitle.Font = Enum.Font.GothamBold
-kTitle.TextSize = 11
+kTitle.TextColor3 = C.Accent
+kTitle.Font = getFonts().Title
+kTitle.TextSize = 12
+kTitle.ZIndex = 151
 kTitle.Parent = KeyWindow
-corner(kTitle, 12)
+corner(kTitle, 16)
 
 local kDesc = Instance.new("TextLabel", KeyWindow)
-kDesc.Position = UDim2.fromOffset(16, 38)
-kDesc.Size = UDim2.new(1, -32, 0, 32)
+kDesc.Position = UDim2.fromOffset(16, 42)
+kDesc.Size = UDim2.new(1, -32, 0, 34)
 kDesc.BackgroundTransparency = 1
 kDesc.Text = "Bấm 'TẠO LINK4M' để lấy link mới + key FREETKL-XXXX-XXXX.\nHoặc nhập key có sẵn rồi bấm 'XÁC NHẬN'."
 kDesc.TextColor3 = C.SubText
-kDesc.Font = Enum.Font.Gotham
+kDesc.Font = getFonts().Body
 kDesc.TextSize = 9
 kDesc.TextWrapped = true
 kDesc.TextXAlignment = Enum.TextXAlignment.Left
+kDesc.ZIndex = 151
 
 local kInput = Instance.new("TextBox", KeyWindow)
-kInput.Size = UDim2.new(1, -32, 0, 32)
-kInput.Position = UDim2.fromOffset(16, 74)
+kInput.Size = UDim2.new(1, -32, 0, 34)
+kInput.Position = UDim2.fromOffset(16, 80)
 kInput.BackgroundColor3 = C.Card
 kInput.TextColor3 = C.Text
 kInput.PlaceholderText = "Nhập Key (FREETKL-XXXX-XXXX)..."
 kInput.PlaceholderColor3 = C.SubText
 kInput.Text = ""
 kInput.TextSize = 11
-kInput.Font = Enum.Font.GothamBold
+kInput.Font = Enum.Font.Code
 kInput.ClearTextOnFocus = false
+kInput.ZIndex = 151
 kInput.Parent = KeyWindow
-corner(kInput, 7)
+corner(kInput, 8)
 stroke(kInput, C.Border, 1, 0.4)
 
 local kVerify = Instance.new("TextButton", KeyWindow)
-kVerify.Size = UDim2.fromOffset(96, 30)
-kVerify.Position = UDim2.fromOffset(16, 112)
-kVerify.BackgroundColor3 = C.Cyan
+kVerify.Size = UDim2.fromOffset(106, 32)
+kVerify.Position = UDim2.fromOffset(16, 120)
+kVerify.BackgroundColor3 = C.Accent
 kVerify.Text = "XÁC NHẬN"
 kVerify.TextColor3 = C.Bg
-kVerify.Font = Enum.Font.GothamBold
+kVerify.Font = getFonts().Bold
 kVerify.TextSize = 9
+kVerify.ZIndex = 151
 kVerify.Parent = KeyWindow
-corner(kVerify, 7)
+corner(kVerify, 8)
+gradient(kVerify, C.Accent, C.Accent2, 0)
 
 local kCreateLink = Instance.new("TextButton", KeyWindow)
-kCreateLink.Size = UDim2.fromOffset(104, 30)
-kCreateLink.Position = UDim2.fromOffset(114, 112)
+kCreateLink.Size = UDim2.fromOffset(114, 32)
+kCreateLink.Position = UDim2.fromOffset(128, 120)
 kCreateLink.BackgroundColor3 = C.Purple
 kCreateLink.Text = "🔗 TẠO LINK4M"
 kCreateLink.TextColor3 = C.Text
-kCreateLink.Font = Enum.Font.GothamBold
+kCreateLink.Font = getFonts().Bold
 kCreateLink.TextSize = 9
+kCreateLink.ZIndex = 151
 kCreateLink.Parent = KeyWindow
-corner(kCreateLink, 7)
-
-local kSample = Instance.new("TextButton", KeyWindow)
-kSample.Size = UDim2.fromOffset(94, 30)
-kSample.Position = UDim2.fromOffset(220, 112)
-kSample.BackgroundColor3 = C.Card
-kSample.Text = "KEY MẪU"
-kSample.TextColor3 = C.Cyan
-kSample.Font = Enum.Font.GothamBold
-kSample.TextSize = 9
-kSample.Parent = KeyWindow
-corner(kSample, 7)
-stroke(kSample, C.Cyan, 1, 0.4)
+corner(kCreateLink, 8)
 
 local kLinkBox = Instance.new("TextBox", KeyWindow)
-kLinkBox.Size = UDim2.new(1, -32, 0, 28)
-kLinkBox.Position = UDim2.fromOffset(16, 148)
+kLinkBox.Size = UDim2.new(1, -32, 0, 30)
+kLinkBox.Position = UDim2.fromOffset(16, 160)
 kLinkBox.BackgroundColor3 = C.Card
 kLinkBox.TextColor3 = C.Text
 kLinkBox.PlaceholderText = "Link4M mới sẽ hiện ở đây..."
@@ -1106,148 +1096,189 @@ kLinkBox.PlaceholderColor3 = C.SubText
 kLinkBox.TextSize = 9
 kLinkBox.Text = ""
 kLinkBox.ClearTextOnFocus = false
+kLinkBox.ZIndex = 151
 kLinkBox.Parent = KeyWindow
-corner(kLinkBox, 6)
+corner(kLinkBox, 7)
 stroke(kLinkBox, C.Border, 1, 0.4)
 
 local kLinkStatus = Instance.new("TextLabel", KeyWindow)
-kLinkStatus.Position = UDim2.fromOffset(16, 180)
+kLinkStatus.Position = UDim2.fromOffset(16, 194)
 kLinkStatus.Size = UDim2.new(1, -32, 0, 36)
 kLinkStatus.BackgroundTransparency = 1
 kLinkStatus.Text = ""
 kLinkStatus.TextColor3 = C.SubText
-kLinkStatus.Font = Enum.Font.Gotham
+kLinkStatus.Font = getFonts().Body
 kLinkStatus.TextSize = 8
 kLinkStatus.TextWrapped = true
 kLinkStatus.TextXAlignment = Enum.TextXAlignment.Left
+kLinkStatus.ZIndex = 151
 
 local kStatus = Instance.new("TextLabel", KeyWindow)
-kStatus.Position = UDim2.fromOffset(16, 218)
+kStatus.Position = UDim2.fromOffset(16, 234)
 kStatus.Size = UDim2.new(1, -32, 0, 44)
 kStatus.BackgroundTransparency = 1
 kStatus.Text = ""
 kStatus.TextColor3 = C.SubText
-kStatus.Font = Enum.Font.Gotham
+kStatus.Font = getFonts().Body
 kStatus.TextSize = 8
 kStatus.TextWrapped = true
 kStatus.TextXAlignment = Enum.TextXAlignment.Left
+kStatus.ZIndex = 151
 
 --==================================================
--- MAIN WINDOW
+-- MAIN WINDOW (CĂN CHÍNH GIỮA)
 --==================================================
 Window = Instance.new("Frame", GUI)
 Window.Name = "MainWindow"
-Window.Size = UDim2.fromOffset(440, 270)
-Window.Position = UDim2.new(0.5, -220, 0.38, -135)
+Window.AnchorPoint = Vector2.new(0.5, 0.5)
+Window.Position = UDim2.new(0.5, 0, 0.48, 0)
+Window.Size = UDim2.fromOffset(460, 290)
 Window.BackgroundColor3 = C.Bg
+Window.BackgroundTransparency = 0.04
 Window.BorderSizePixel = 0
 Window.ClipsDescendants = true
 Window.Active = true
 Window.Visible = false
 Window.ZIndex = 10
-corner(Window, 10)
-stroke(Window, C.Border, 1.2, 0.1)
+corner(Window, 14)
+stroke(Window, C.Accent, 1.2, 0.25)
+
+-- Banner nền mờ
+local Banner = Instance.new("ImageLabel", Window)
+Banner.Name = "Banner"
+Banner.Size = UDim2.new(1, 0, 1, 0)
+Banner.BackgroundTransparency = 1
+Banner.Image = "rbxassetid://13506125449"
+Banner.ImageTransparency = 0.88
+Banner.ScaleType = Enum.ScaleType.Crop
+Banner.ZIndex = 10
+corner(Banner, 14)
 
 local Top = Instance.new("Frame", Window)
-Top.Size = UDim2.new(1, 0, 0, 32)
+Top.Size = UDim2.new(1, 0, 0, 40)
 Top.BackgroundColor3 = C.Panel
+Top.BackgroundTransparency = getGlassTransparency()
 Top.BorderSizePixel = 0
 Top.Active = true
 Top.ZIndex = 11
-corner(Top, 10)
+Top.Parent = Window
+corner(Top, 14)
 makeDraggable(Window, Top)
+gradient(Top, C.Panel, Color3.fromRGB(24, 28, 46), 0)
 
-local TitleDot = Instance.new("Frame", Top)
-TitleDot.Size = UDim2.fromOffset(8, 8)
-TitleDot.Position = UDim2.new(0, 10, 0.5, -4)
-TitleDot.BackgroundColor3 = C.Cyan
-TitleDot.BorderSizePixel = 0
-corner(TitleDot, 4)
+-- Avatar người chơi
+local Avatar = Instance.new("ImageLabel", Top)
+Avatar.Name = "Avatar"
+Avatar.Size = UDim2.fromOffset(28, 28)
+Avatar.Position = UDim2.fromOffset(8, 6)
+Avatar.BackgroundColor3 = C.Card
+Avatar.Image = "rbxthumb://type=AvatarHeadShot&id=" .. tostring(LP.UserId) .. "&w=150&h=150"
+Avatar.ZIndex = 12
+corner(Avatar, 14)
+stroke(Avatar, C.Accent, 1.2, 0.2)
 
 local Title = Instance.new("TextLabel", Top)
-Title.Size = UDim2.new(0, 140, 1, 0)
-Title.Position = UDim2.fromOffset(24, 0)
+Title.Size = UDim2.new(0, 150, 0, 18)
+Title.Position = UDim2.fromOffset(44, 3)
 Title.BackgroundTransparency = 1
-Title.Text = "MEGA KAMEREON • v3.3"
+Title.Text = "MEGA KAMEREON • v3.4"
 Title.TextColor3 = C.Text
-Title.Font = Enum.Font.GothamBold
+Title.Font = getFonts().Title
 Title.TextSize = 10
 Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Active = false
 
+local SubTitle = Instance.new("TextLabel", Top)
+SubTitle.Size = UDim2.new(0, 150, 0, 14)
+SubTitle.Position = UDim2.fromOffset(44, 20)
+SubTitle.BackgroundTransparency = 1
+SubTitle.Text = "Premium Glass UI • 2026"
+SubTitle.TextColor3 = C.SubText
+SubTitle.Font = getFonts().Body
+SubTitle.TextSize = 8
+SubTitle.TextXAlignment = Enum.TextXAlignment.Left
+SubTitle.Active = false
+
 RoleBadge = Instance.new("TextLabel", Top)
-RoleBadge.Size = UDim2.fromOffset(110, 18)
-RoleBadge.Position = UDim2.new(0, 160, 0.5, -9)
+RoleBadge.Size = UDim2.fromOffset(112, 20)
+RoleBadge.Position = UDim2.new(0, 200, 0.5, -10)
 RoleBadge.BackgroundColor3 = C.Card
-RoleBadge.TextColor3 = C.Cyan
+RoleBadge.TextColor3 = C.Accent
 RoleBadge.Text = "VAI TRÒ: ..."
-RoleBadge.Font = Enum.Font.GothamBold
+RoleBadge.Font = getFonts().Bold
 RoleBadge.TextSize = 8
+RoleBadge.ZIndex = 13
 RoleBadge.Parent = Top
-corner(RoleBadge, 5)
+corner(RoleBadge, 6)
 
 local Power = Instance.new("TextButton", Top)
-Power.Size = UDim2.fromOffset(22, 22)
-Power.Position = UDim2.new(1, -26, 0.5, -11)
+Power.Size = UDim2.fromOffset(26, 26)
+Power.Position = UDim2.new(1, -32, 0.5, -13)
 Power.BackgroundColor3 = C.Card
 Power.Text = "×"
 Power.TextColor3 = C.Red
-Power.TextSize = 14
+Power.TextSize = 16
 Power.Font = Enum.Font.GothamBold
 Power.ZIndex = 13
 Power.Parent = Top
-corner(Power, 5)
+corner(Power, 7)
 
+-- Sidebar
 local Sidebar = Instance.new("ScrollingFrame", Window)
-Sidebar.Position = UDim2.fromOffset(0, 32)
-Sidebar.Size = UDim2.fromOffset(76, 212)
+Sidebar.Position = UDim2.fromOffset(0, 40)
+Sidebar.Size = UDim2.fromOffset(86, 222)
 Sidebar.BackgroundColor3 = C.Sidebar
+Sidebar.BackgroundTransparency = getGlassTransparency()
 Sidebar.BorderSizePixel = 0
 Sidebar.ScrollBarThickness = 0
 Sidebar.AutomaticCanvasSize = Enum.AutomaticSize.Y
 Sidebar.CanvasSize = UDim2.new()
 Sidebar.ZIndex = 11
 Sidebar.Parent = Window
-local sl = Instance.new("UIListLayout", Sidebar); sl.Padding = UDim.new(0, 4); sl.SortOrder = Enum.SortOrder.LayoutOrder
-local sp = Instance.new("UIPadding", Sidebar); sp.PaddingTop = UDim.new(0, 6); sp.PaddingLeft = UDim.new(0, 4); sp.PaddingRight = UDim.new(0, 4)
+local sl = Instance.new("UIListLayout", Sidebar); sl.Padding = UDim.new(0, 5); sl.SortOrder = Enum.SortOrder.LayoutOrder
+local sp = Instance.new("UIPadding", Sidebar); sp.PaddingTop = UDim.new(0, 8); sp.PaddingLeft = UDim.new(0, 5); sp.PaddingRight = UDim.new(0, 5)
 
 local ActiveIndicator = Instance.new("Frame")
 ActiveIndicator.Size = UDim2.new(0, 3, 0, 24)
-ActiveIndicator.Position = UDim2.new(0, 1, 0, 38)
-ActiveIndicator.BackgroundColor3 = C.Cyan
+ActiveIndicator.Position = UDim2.new(0, 1, 0, 48)
+ActiveIndicator.BackgroundColor3 = C.Accent
 ActiveIndicator.BorderSizePixel = 0
 ActiveIndicator.ZIndex = 20
 ActiveIndicator.Parent = Window
 corner(ActiveIndicator, 2)
 
+-- Right body
 local Right = Instance.new("Frame")
-Right.Position = UDim2.fromOffset(76, 32)
-Right.Size = UDim2.new(1, -76, 1, -58)
+Right.Position = UDim2.fromOffset(86, 40)
+Right.Size = UDim2.new(1, -86, 1, -68)
 Right.BackgroundColor3 = C.Panel
+Right.BackgroundTransparency = getGlassTransparency() + 0.05
 Right.BorderSizePixel = 0
 Right.ZIndex = 11
 Right.Parent = Window
+corner(Right, 8)
 
-Body = Instance.new("ScrollingFrame")
+Body = Instance.new("ScrollingFrame", Right)
 Body.Size = UDim2.fromScale(1, 1)
 Body.BackgroundTransparency = 1
 Body.BorderSizePixel = 0
-Body.ScrollBarThickness = 2
-Body.ScrollBarImageColor3 = C.Cyan
+Body.ScrollBarThickness = 3
+Body.ScrollBarImageColor3 = C.Accent
 Body.AutomaticCanvasSize = Enum.AutomaticSize.Y
 Body.CanvasSize = UDim2.new()
 Body.ZIndex = 12
 Body.Parent = Right
 
 local bp = Instance.new("UIPadding", Body)
-bp.PaddingLeft = UDim.new(0, 6); bp.PaddingRight = UDim.new(0, 6)
-bp.PaddingTop = UDim.new(0, 6); bp.PaddingBottom = UDim.new(0, 8)
-local bl = Instance.new("UIListLayout", Body); bl.Padding = UDim.new(0, 5); bl.SortOrder = Enum.SortOrder.LayoutOrder
+bp.PaddingLeft = UDim.new(0, 8); bp.PaddingRight = UDim.new(0, 8)
+bp.PaddingTop = UDim.new(0, 8); bp.PaddingBottom = UDim.new(0, 10)
+local bl = Instance.new("UIListLayout", Body); bl.Padding = UDim.new(0, 6); bl.SortOrder = Enum.SortOrder.LayoutOrder
 
 local Bottom = Instance.new("Frame")
-Bottom.Position = UDim2.new(0, 76, 1, -26)
-Bottom.Size = UDim2.new(1, -76, 0, 26)
+Bottom.Position = UDim2.new(0, 86, 1, -28)
+Bottom.Size = UDim2.new(1, -86, 0, 28)
 Bottom.BackgroundColor3 = C.Sidebar
+Bottom.BackgroundTransparency = getGlassTransparency()
 Bottom.BorderSizePixel = 0
 Bottom.ZIndex = 11
 Bottom.Parent = Window
@@ -1255,22 +1286,24 @@ local btl = Instance.new("UIListLayout", Bottom)
 btl.FillDirection = Enum.FillDirection.Horizontal
 btl.HorizontalAlignment = Enum.HorizontalAlignment.Center
 btl.VerticalAlignment = Enum.VerticalAlignment.Center
-btl.Padding = UDim.new(0, 4)
+btl.Padding = UDim.new(0, 5)
 
 FAB = Instance.new("TextButton", GUI)
 FAB.Name = "FAB"
-FAB.Size = UDim2.fromOffset(42, 42)
-FAB.Position = UDim2.new(0, 10, 0, 62)
+FAB.AnchorPoint = Vector2.new(1, 0)
+FAB.Size = UDim2.fromOffset(46, 46)
+FAB.Position = UDim2.new(1, -14, 0, 62)
 FAB.BackgroundColor3 = C.Panel
+FAB.BackgroundTransparency = 0.08
 FAB.Text = "⚡"
-FAB.TextColor3 = C.Cyan
-FAB.TextSize = 20
+FAB.TextColor3 = C.Accent
+FAB.TextSize = 22
 FAB.Font = Enum.Font.GothamBold
 FAB.AutoButtonColor = false
 FAB.Visible = false
 FAB.ZIndex = 100
-corner(FAB, 21)
-stroke(FAB, C.Cyan, 1.6, 0.15)
+corner(FAB, 23)
+stroke(FAB, C.Accent, 1.6, 0.15)
 makeDraggable(FAB, FAB)
 
 --==================================================
@@ -1282,12 +1315,12 @@ end
 
 local function groupTitle(text)
     local t = Instance.new("TextLabel", Body)
-    t.Size = UDim2.new(1, 0, 0, 15)
+    t.Size = UDim2.new(1, 0, 0, 18)
     t.BackgroundTransparency = 1
     t.Text = "  " .. text
-    t.TextColor3 = C.Cyan
-    t.Font = Enum.Font.GothamBold
-    t.TextSize = 8
+    t.TextColor3 = C.Accent
+    t.Font = getFonts().Bold
+    t.TextSize = 9
     t.TextXAlignment = Enum.TextXAlignment.Left
     return t
 end
@@ -1298,8 +1331,8 @@ local function grid()
     f.AutomaticSize = Enum.AutomaticSize.Y
     f.BackgroundTransparency = 1
     local g = Instance.new("UIGridLayout", f)
-    g.CellSize = UDim2.new(0.5, -3, 0, 30)
-    g.CellPadding = UDim2.fromOffset(4, 4)
+    g.CellSize = UDim2.new(0.5, -4, 0, 32)
+    g.CellPadding = UDim2.fromOffset(6, 6)
     return f
 end
 
@@ -1307,35 +1340,36 @@ local function toggle(parent, label, key, cb)
     local card = Instance.new("Frame", parent)
     card.Size = UDim2.fromScale(1, 1)
     card.BackgroundColor3 = C.Card
+    card.BackgroundTransparency = 0.1
     card.BorderSizePixel = 0
     card.ZIndex = 13
-    corner(card, 6)
+    corner(card, 8)
     local st = stroke(card, C.Border, 1, 0.4)
 
     local txt = Instance.new("TextLabel", card)
-    txt.Position = UDim2.new(0, 7, 0, 0)
-    txt.Size = UDim2.new(1, -42, 1, 0)
+    txt.Position = UDim2.new(0, 8, 0, 0)
+    txt.Size = UDim2.new(1, -46, 1, 0)
     txt.BackgroundTransparency = 1
     txt.Text = label
     txt.TextColor3 = C.Text
-    txt.Font = Enum.Font.Gotham
-    txt.TextSize = 8
+    txt.Font = getFonts().Body
+    txt.TextSize = 9
     txt.TextXAlignment = Enum.TextXAlignment.Left
     txt.TextWrapped = true
 
     local track = Instance.new("Frame", card)
-    track.Size = UDim2.fromOffset(32, 16)
-    track.Position = UDim2.new(1, -38, 0.5, -8)
+    track.Size = UDim2.fromOffset(34, 18)
+    track.Position = UDim2.new(1, -40, 0.5, -9)
     track.BackgroundColor3 = Color3.fromRGB(45, 52, 75)
     track.BorderSizePixel = 0
-    corner(track, 8)
+    corner(track, 9)
 
     local knob = Instance.new("Frame", track)
-    knob.Size = UDim2.fromOffset(12, 12)
-    knob.Position = UDim2.new(0, 2, 0.5, -6)
+    knob.Size = UDim2.fromOffset(14, 14)
+    knob.Position = UDim2.new(0, 2, 0.5, -7)
     knob.BackgroundColor3 = Color3.new(1, 1, 1)
     knob.BorderSizePixel = 0
-    corner(knob, 6)
+    corner(knob, 7)
 
     local hit = Instance.new("TextButton", card)
     hit.Size = UDim2.fromScale(1, 1)
@@ -1344,9 +1378,9 @@ local function toggle(parent, label, key, cb)
 
     local on = S[key] or false
     local function render(anim)
-        local goalTrack = on and C.Cyan or Color3.fromRGB(45, 52, 75)
-        local goalKnob = on and UDim2.new(1, -14, 0.5, -6) or UDim2.new(0, 2, 0.5, -6)
-        local goalStroke = on and C.Cyan or C.Border
+        local goalTrack = on and C.Accent or Color3.fromRGB(45, 52, 75)
+        local goalKnob = on and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
+        local goalStroke = on and C.Accent or C.Border
         if anim then
             TweenService:Create(track, TweenInfo.new(0.18), {BackgroundColor3 = goalTrack}):Play()
             TweenService:Create(knob, TweenInfo.new(0.18, Enum.EasingStyle.Back), {Position = goalKnob}):Play()
@@ -1373,49 +1407,53 @@ local function action(parent, label, cb, color)
     local b = Instance.new("TextButton", parent)
     b.Size = UDim2.fromScale(1, 1)
     b.BackgroundColor3 = C.Card
+    b.BackgroundTransparency = 0.1
     b.Text = label
-    b.TextColor3 = color or C.Cyan
-    b.Font = Enum.Font.GothamBold
-    b.TextSize = 8
+    b.TextColor3 = color or C.Accent
+    b.Font = getFonts().Bold
+    b.TextSize = 9
     b.AutoButtonColor = false
     b.ZIndex = 13
-    corner(b, 6)
+    corner(b, 8)
     stroke(b, color or C.Border, 1, 0.4)
     b.MouseButton1Click:Connect(function() if cb then pcall(cb) end end)
     return b
 end
 
-local function choices(title, values, key)
+local function choices(title, values, key, onPick)
     groupTitle(title)
     local f = Instance.new("Frame", Body)
-    f.Size = UDim2.new(1, 0, 0, 24)
+    f.Size = UDim2.new(1, 0, 0, 26)
     f.BackgroundTransparency = 1
     local l = Instance.new("UIListLayout", f)
     l.FillDirection = Enum.FillDirection.Horizontal
-    l.Padding = UDim.new(0, 4)
+    l.Padding = UDim.new(0, 5)
 
     local btns = {}
     local function refresh()
         for _, v in ipairs(btns) do
             local act = v.Value == S[key]
-            v.Button.BackgroundColor3 = act and C.Cyan or C.Card
+            v.Button.BackgroundColor3 = act and C.Accent or C.Card
             v.Button.TextColor3 = act and C.Bg or C.Text
         end
     end
 
     for _, val in ipairs(values) do
         local b = Instance.new("TextButton", f)
-        b.Size = UDim2.fromOffset(42, 20)
+        b.Size = UDim2.fromOffset(46, 22)
         b.BackgroundColor3 = C.Card
         b.Text = tostring(val)
         b.TextColor3 = C.Text
-        b.Font = Enum.Font.GothamBold
-        b.TextSize = 8
+        b.Font = getFonts().Bold
+        b.TextSize = 9
         b.AutoButtonColor = false
         b.ZIndex = 13
-        corner(b, 4); stroke(b, C.Border, 1, 0.5)
+        corner(b, 6); stroke(b, C.Border, 1, 0.5)
         table.insert(btns, {Button = b, Value = val})
-        b.MouseButton1Click:Connect(function() S[key] = val; refresh() end)
+        b.MouseButton1Click:Connect(function()
+            if onPick then onPick(val) else S[key] = val end
+            refresh()
+        end)
     end
     refresh()
 end
@@ -1430,7 +1468,14 @@ end
 --==================================================
 -- TABS
 --==================================================
-local tabs = {"ESP", "HIDER", "SEEKER", "DEBUG", "BẢO VỆ"}
+local tabs = {
+    {key="ESP",    label="🎯 ESP"},
+    {key="HIDER",  label="🛡️ HIDER"},
+    {key="SEEKER", label="🔫 SEEKER"},
+    {key="SETTINGS",label="⚙️ CÀI ĐẶT"},
+    {key="DEBUG",  label="📊 DEBUG"},
+    {key="SAFE",   label="🛡 ANTI-BAN"}
+}
 local sideButtons = {}
 local currentTab = "ESP"
 
@@ -1439,17 +1484,17 @@ local function renderTab(tab)
     clearBody()
 
     local activeIdx = 0
-    for i, name in ipairs(tabs) do
-        if name == tab then activeIdx = i - 1 end
-        local b = sideButtons[name]
+    for i, t in ipairs(tabs) do
+        if t.key == tab then activeIdx = i - 1 end
+        local b = sideButtons[t.key]
         if b then
-            local act = (name == tab)
+            local act = (t.key == tab)
             b.BackgroundColor3 = act and C.Card or C.Sidebar
-            b.TextColor3 = act and C.Cyan or C.SubText
+            b.TextColor3 = act and C.Accent or C.SubText
         end
     end
     TweenService:Create(ActiveIndicator, TweenInfo.new(0.18), {
-        Position = UDim2.new(0, 1, 0, 38 + activeIdx * 28)
+        Position = UDim2.new(0, 1, 0, 48 + activeIdx * 33)
     }):Play()
 
     if tab == "ESP" then
@@ -1466,8 +1511,8 @@ local function renderTab(tab)
         local g2 = grid()
         action(g2, "Quét lại vai trò", function()
             refreshRoles(true); clearESP(); updateESP(); syncToggles()
-            toast("ESP", "Đã quét lại vai trò", C.Cyan)
-        end, C.Cyan)
+            toast("ESP", "Đã quét lại vai trò", C.Accent)
+        end, C.Accent)
         action(g2, "Tắt toàn bộ ESP", function()
             S.ESP_Seeker = false; S.ESP_Hider = false; S.Tracer = false; S.DangerAlert = false
             clearESP(); clearTracers(); syncToggles()
@@ -1478,7 +1523,7 @@ local function renderTab(tab)
         groupTitle("ẨN MÌNH & KHOÁ")
         local g = grid()
         toggle(g, "Tàng hình thực sự", "TrueInvisible", function(v)
-            if v then clickGameButton({"tàng hình","tang hinh","invisible"}); toast("Tàng hình","Đã bật",C.Cyan)
+            if v then clickGameButton({"tàng hình","tang hinh","invisible"}); toast("Tàng hình","Đã bật",C.Accent)
             else restoreCharAppearance(); toast("Tàng hình","Đã tắt",C.SubText) end
         end)
         toggle(g, "Khoá nhân vật", "Freeze", function(v)
@@ -1492,11 +1537,7 @@ local function renderTab(tab)
         local g1 = grid()
         toggle(g1, "Bật WalkSpeed", "WalkEnabled")
         toggle(g1, "Speed Burst", "BurstActive", function(v)
-            if v then
-                burstEnd = os.clock() + 3
-                local h = hum(); if h then h.WalkSpeed = 85 end
-                toast("Burst", "Tăng tốc 3s", C.Gold)
-            end
+            if v then burstEnd = os.clock() + 3; local h = hum(); if h then h.WalkSpeed = 85 end; toast("Burst", "Tăng tốc 3s", C.Gold) end
         end)
         choices("LỰC NHẢY", {50, 80, 120, 180}, "JumpPower")
         local g2 = grid()
@@ -1507,20 +1548,14 @@ local function renderTab(tab)
         local gFly = grid()
         toggle(gFly, "Bật Fly", "Fly", function(v)
             if not v then clearFly() end
-            toast("Fly", v and "Bật bay" or "Tắt bay", v and C.Cyan or C.SubText)
+            toast("Fly", v and "Bật bay" or "Tắt bay", v and C.Accent or C.SubText)
         end)
 
     elseif tab == "SEEKER" then
         groupTitle("AIM LOCK & AUTO BẮN")
         local g = grid()
-        toggle(g, "Aim Lock Hider", "AimLock", function(v)
-            if v then equipGun() end
-            toast("AimLock", v and "Đã khoá Hider" or "Đã tắt", v and C.Purple or C.SubText)
-        end)
-        toggle(g, "Auto Shoot", "AutoShoot", function(v)
-            if v then equipGun() end
-            toast("AutoShoot", v and "Đã bật" or "Đã tắt", v and C.Gold or C.SubText)
-        end)
+        toggle(g, "Aim Lock Hider", "AimLock", function(v) if v then equipGun() end; toast("AimLock", v and "Đã khoá Hider" or "Đã tắt", v and C.Accent or C.SubText) end)
+        toggle(g, "Auto Shoot", "AutoShoot", function(v) if v then equipGun() end; toast("AutoShoot", v and "Đã bật" or "Đã tắt", v and C.Gold or C.SubText) end)
         choices("TẦM FOV", {80, 150, 220, 360}, "AimFOV")
 
         groupTitle("HITBOX EXPANDER")
@@ -1544,28 +1579,128 @@ local function renderTab(tab)
                     end
                 end
             end
-            if hRoot then teleportTo(hRoot.Position); equipGun(); toast("Teleport","Đã tele Hider",C.Cyan)
+            if hRoot then teleportTo(hRoot.Position); equipGun(); toast("Teleport","Đã tele Hider",C.Accent)
             else toast("Teleport","Không có Hider",C.Red) end
         end, C.Gold)
-        action(g3, "🔫 Trang bị súng (Gun)", function()
+        action(g3, "🔫 Trang bị súng", function()
             local gun = equipGun()
             toast("Vũ khí", gun and ("Đã cầm " .. gun.Name) or "Không có súng", gun and C.Green or C.Red)
         end, C.Green)
 
+    elseif tab == "SETTINGS" then
+        groupTitle("GIAO DIỆN & FONT")
+        choices("CỠ GIAO DIỆN", {"Nhỏ", "Vừa", "Lớn"}, "_Scale", function(val)
+            UI_CFG.ScaleMode = val
+            updateScale()
+            toast("Cài đặt", "Cỡ giao diện: " .. val, C.Accent)
+        end)
+
+        choices("MÀU CHỦ ĐẠO", {"Cyan", "Purple", "Green", "Gold", "Red"}, "_Theme", function(val)
+            UI_CFG.ThemeName = val
+            C.Accent = THEMES[val] or THEMES.Cyan
+            C.Accent2 = THEMES[val] or THEMES.Purple
+            stroke(Window, C.Accent, 1.2, 0.25)
+            stroke(KeyWindow, C.Accent, 1.4, 0.1)
+            ToastContainer:ClearAllChildren() -- sẽ tự vẽ lại toast mới
+            -- Cập nhật lại màu tức thì
+            TweenService:Create(ActiveIndicator, TweenInfo.new(0.2), {BackgroundColor3 = C.Accent}):Play()
+            TweenService:Create(RoleBadge, TweenInfo.new(0.2), {TextColor3 = C.Accent}):Play()
+            TweenService:Create(TitleDot, TweenInfo.new(0.2), {BackgroundColor3 = C.Accent}):Play()
+            toast("Cài đặt", "Màu chủ đạo: " .. val, C.Accent)
+        end)
+
+        choices("ĐỘ TRONG SUỐT", {"Đậm", "Kính", "Mờ"}, "_Glass", function(val)
+            UI_CFG.GlassMode = val
+            local g = getGlassTransparency()
+            Top.BackgroundTransparency = g
+            Sidebar.BackgroundTransparency = g
+            Bottom.BackgroundTransparency = g
+            Right.BackgroundTransparency = g + 0.05
+            toast("Cài đặt", "Độ trong suốt: " .. val, C.Accent)
+        end)
+
+        choices("FONT CHỮ", {"Gotham", "Fredoka", "Code"}, "_Font", function(val)
+            UI_CFG.FontMode = val
+            Title.Font = getFonts().Title
+            SubTitle.Font = getFonts().Body
+            RoleBadge.Font = getFonts().Bold
+            toast("Cài đặt", "Font: " .. val, C.Accent)
+        end)
+
+        local gSw = grid()
+        toggle(gSw, "Hiện Banner nền", "ShowBanner", function(v)
+            UI_CFG.ShowBanner = v
+            Banner.Visible = v
+            kBg.Visible = v
+        end)
+        toggle(gSw, "Hiện Avatar góc trên", "ShowAvatar", function(v)
+            UI_CFG.ShowAvatar = v
+            Avatar.Visible = v
+        end)
+
+        groupTitle("HỆ THỐNG & KEY")
+        local gSys = grid()
+        choices("PHÍM ẨN/HIỆN", {"RightShift", "F2", "LeftCtrl"}, "_Key", function(val)
+            UI_CFG.ToggleKey = val
+            toast("Cài đặt", "Phím ẩn/hiện: " .. val, C.Accent)
+        end)
+
+        action(gSys, "Lưu cấu hình", function()
+            saveConfig()
+        end, C.Green)
+        action(gSys, "Tải cấu hình", function()
+            if loadConfig() then
+                syncToggles()
+                toast("Config", "Đã tải cấu hình", C.Accent)
+            else
+                toast("Config", "Chưa có file", C.Red)
+            end
+        end, C.Accent)
+
+        action(gSys, "Đăng xuất / Đổi Key", function()
+            pcall(clearSavedKey)
+            unlocked = false
+            uiOpen = false
+            Window.Visible = false
+            FAB.Visible = false
+            KeyWindow.Visible = true
+            kInput.Text = ""
+            kLinkBox.Text = ""
+            kStatus.Text = "Đã đăng xuất. Nhập key mới hoặc tạo Link4M."
+            kStatus.TextColor3 = C.SubText
+            toast("Key", "Đã xoá key đã lưu — hãy đăng nhập lại", C.Gold)
+        end, C.Gold)
+
+        action(gSys, "Gỡ Hub sạch", function()
+            if type(_G.MK_Unload) == "function" then _G.MK_Unload() end
+        end, C.Red)
+
+        groupTitle("THÔNG TIN")
+        local info = Instance.new("TextLabel", Body)
+        info.Size = UDim2.new(1, 0, 0, 44)
+        info.BackgroundColor3 = C.Card
+        info.BackgroundTransparency = 0.1
+        info.TextColor3 = C.SubText
+        info.Font = getFonts().Body
+        info.TextSize = 8
+        info.TextWrapped = true
+        info.TextXAlignment = Enum.TextXAlignment.Left
+        info.Text = "  💎 Mega Kamereon v3.4 • Premium Glass UI\n  🎨 Font/Ảnh/Avatar tự động • Key FREETKL"
+        corner(info, 8)
+
     elseif tab == "DEBUG" then
         groupTitle("TRẠNG THÁI NGƯỜI CHƠI")
         local sc = Instance.new("ScrollingFrame", Body)
-        sc.Size = UDim2.new(1, 0, 0, 125)
+        sc.Size = UDim2.new(1, 0, 0, 130)
         sc.BackgroundColor3 = C.Card
+        sc.BackgroundTransparency = 0.1
         sc.BorderSizePixel = 0
         sc.ScrollBarThickness = 2
         sc.AutomaticCanvasSize = Enum.AutomaticSize.Y
         sc.CanvasSize = UDim2.new()
-        corner(sc, 6); stroke(sc, C.Border, 1, 0.4)
-        local list = Instance.new("UIListLayout", sc)
-        list.Padding = UDim.new(0, 2)
-        local pad = Instance.new("UIPadding", sc)
-        pad.PaddingLeft = UDim.new(0, 4); pad.PaddingTop = UDim.new(0, 2)
+        corner(sc, 8); stroke(sc, C.Border, 1, 0.4)
+        local list = Instance.new("UIListLayout", sc); list.Padding = UDim.new(0, 2)
+        local pad = Instance.new("UIPadding", sc); pad.PaddingLeft = UDim.new(0, 5); pad.PaddingTop = UDim.new(0, 3)
 
         local function fillList()
             if not sc or not sc.Parent then return end
@@ -1576,11 +1711,11 @@ local function renderTab(tab)
                 local role = getRole(pl)
                 local gun = findPlayerGun(pl)
                 local lbl = Instance.new("TextLabel", sc)
-                lbl.Size = UDim2.new(1, -4, 0, 16)
+                lbl.Size = UDim2.new(1, -4, 0, 17)
                 lbl.BackgroundTransparency = 1
                 lbl.Text = string.format("%s | %s | Gun: %s", pl.Name, role, gun and gun.Name or "-")
                 lbl.TextColor3 = role == "Seeker" and C.Orange or (role == "Hider" and C.Green or C.SubText)
-                lbl.Font = Enum.Font.Gotham; lbl.TextSize = 8
+                lbl.Font = getFonts().Body; lbl.TextSize = 8
                 lbl.TextXAlignment = Enum.TextXAlignment.Left
             end
         end
@@ -1590,12 +1725,12 @@ local function renderTab(tab)
         local gD = grid()
         action(gD, "Quét lại vai trò & list", function()
             refreshRoles(true); fillList(); clearESP(); updateESP()
-            toast("Debug", "Đã cập nhật", C.Cyan)
-        end, C.Cyan)
+            toast("Debug", "Đã cập nhật", C.Accent)
+        end, C.Accent)
         action(gD, "Bật ESP tất cả", function()
             S.ESP_Seeker = true; S.ESP_Hider = true
             clearESP(); updateESP(); syncToggles()
-        end, C.Cyan)
+        end, C.Accent)
 
         local myId = debugRefreshId
         task.spawn(function()
@@ -1606,27 +1741,19 @@ local function renderTab(tab)
             end
         end)
 
-    elseif tab == "BẢO VỆ" then
+    elseif tab == "SAFE" then
         groupTitle("BẢO VỆ & TIỆN ÍCH")
         local g = grid()
         toggle(g, "Anti-AFK", "AntiAFK")
         toggle(g, "Anti-Void", "AntiVoid")
         toggle(g, "Anti-Kick", "AntiKick")
-        action(g, "Lưu Config", saveConfig, C.Green)
-        action(g, "Tải Config", function()
-            if loadConfig() then syncToggles(); toast("Config","Đã tải",C.Cyan)
-            else toast("Config","Chưa có file",C.Red) end
-        end, C.Cyan)
-        action(g, "Gỡ Hub sạch", function()
-            if type(_G.MK_Unload) == "function" then _G.MK_Unload() end
-        end, C.Red)
 
         groupTitle("KÍCH HOẠT NÚT GAME")
         local gGame = grid()
         action(gGame, "👻 Bấm Tàng hình", function()
             local n = clickGameButton({"tàng hình","tang hinh","invisible"})
-            toast("Game Button", n > 0 and "Đã bấm Tàng hình" or "Không thấy nút", n > 0 and C.Cyan or C.Red)
-        end, C.Cyan)
+            toast("Game Button", n > 0 and "Đã bấm Tàng hình" or "Không thấy nút", n > 0 and C.Accent or C.Red)
+        end, C.Accent)
         action(gGame, "👁 Tiết lộ tất cả", function()
             local n = clickGameButton({"tiết lộ tất cả","tiet lo tat ca","reveal"})
             toast("Game Button", n > 0 and "Đã bấm" or "Không thấy nút", n > 0 and C.Gold or C.Red)
@@ -1642,33 +1769,34 @@ local function renderTab(tab)
     end
 end
 
-for i, name in ipairs(tabs) do
+for i, t in ipairs(tabs) do
     local b = Instance.new("TextButton", Sidebar)
-    b.Size = UDim2.new(1, 0, 0, 24)
+    b.Size = UDim2.new(1, 0, 0, 27)
     b.BackgroundColor3 = C.Sidebar
-    b.Text = name
+    b.Text = t.label
     b.TextColor3 = C.SubText
     b.TextSize = 8
-    b.Font = Enum.Font.GothamBold
+    b.Font = getFonts().Bold
     b.LayoutOrder = i
     b.AutoButtonColor = false
     b.ZIndex = 13
-    corner(b, 5)
-    sideButtons[name] = b
-    b.MouseButton1Click:Connect(function() renderTab(name) end)
+    corner(b, 6)
+    sideButtons[t.key] = b
+    b.MouseButton1Click:Connect(function() renderTab(t.key) end)
 end
 
 local function quickButton(text, cb)
     local b = Instance.new("TextButton", Bottom)
-    b.Size = UDim2.fromOffset(48, 18)
+    b.Size = UDim2.fromOffset(50, 20)
     b.BackgroundColor3 = C.Card
+    b.BackgroundTransparency = 0.1
     b.Text = text
-    b.TextColor3 = C.Cyan
-    b.TextSize = 7
-    b.Font = Enum.Font.GothamBold
+    b.TextColor3 = C.Accent
+    b.TextSize = 8
+    b.Font = getFonts().Bold
     b.AutoButtonColor = false
     b.ZIndex = 13
-    corner(b, 9); stroke(b, C.Border, 1, 0.5)
+    corner(b, 10); stroke(b, C.Accent, 1, 0.5)
     b.MouseButton1Click:Connect(cb)
 end
 
@@ -1680,7 +1808,7 @@ quickButton("INVIS", function()
     S.TrueInvisible = not S.TrueInvisible
     if S.TrueInvisible then clickGameButton({"tàng hình","invisible"}) else restoreCharAppearance() end
     syncToggles()
-    toast("Tàng hình", S.TrueInvisible and "Bật" or "Tắt", S.TrueInvisible and C.Cyan or C.SubText)
+    toast("Tàng hình", S.TrueInvisible and "Bật" or "Tắt", S.TrueInvisible and C.Accent or C.SubText)
 end)
 quickButton("FIX", function()
     S.Noclip = false; S.Freeze = false
@@ -1703,11 +1831,13 @@ quickButton("SÚNG", function()
 end)
 
 --==================================================
--- KEY WINDOW LOGIC
+-- KEY LOGIC (KHÔNG LỘ KEY)
 --==================================================
 local function onCreateLink4M()
     kLinkStatus.Text = "Đang tạo Key FREETKL và Link4M..."
-    kLinkStatus.TextColor3 = C.Cyan
+    kLinkStatus.TextColor3 = C.Accent
+    kInput.Text = ""
+    kStatus.Text = ""
 
     task.spawn(function()
         local key = genRandomKey()
@@ -1715,9 +1845,8 @@ local function onCreateLink4M()
         local exp = now + KEY_TTL_SECONDS
 
         keyDB = keyDB or {}
-        keyDB[key] = { tier = "USER", expires = exp }
+        keyDB[key] = { tier = "USER", expires = exp, linkCreated = true }
         saveKeyDB(keyDB)
-        generatedKeys[key] = { tier = "USER", expires = exp }
 
         local displayUrl = KEY_DISPLAY_BASE .. "?key=" .. key .. "&expires=" .. tostring(exp)
         local short, err = createLink4M(displayUrl)
@@ -1726,31 +1855,22 @@ local function onCreateLink4M()
             local copied = copyToClipboard(short)
             kLinkBox.Text = short
             kLinkStatus.Text = copied
-                and ("📋 Đã copy link! Key: " .. key .. "\nMở trình duyệt → vượt quảng cáo → lấy Key → quay lại nhập.")
-                or ("Link đã tạo: " .. short .. "\nKey: " .. key)
-            kLinkStatus.TextColor3 = C.Cyan
-            kInput.Text = key
-            kStatus.Text = "Key đã điền sẵn. Bấm XÁC NHẬN nếu bạn muốn vào ngay."
-            kStatus.TextColor3 = C.Green
-            toast("Link4M", "Đã tạo Key: " .. key, C.Green)
+                and "📋 Đã copy link! Hãy mở trình duyệt → vượt quảng cáo → lấy Key → quay lại nhập."
+                or  "Hãy copy link ở ô trên → mở trình duyệt → vượt quảng cáo để lấy Key."
+            kLinkStatus.TextColor3 = C.Accent
+            kStatus.Text = "Sau khi vượt Link4M, dán Key lấy được vào ô trên rồi bấm XÁC NHẬN."
+            kStatus.TextColor3 = C.SubText
+            toast("Link4M", "Đã tạo link. Hãy vượt link để lấy Key!", C.Green)
         else
             kLinkBox.Text = displayUrl
             kLinkStatus.Text = "⚠️ Không tạo được Link4M: " .. tostring(err)
-                .. "\nKey vẫn dùng được: " .. key
             kLinkStatus.TextColor3 = C.Gold
-            kInput.Text = key
             toast("Link4M", "Lỗi API: " .. tostring(err), C.Red)
         end
     end)
 end
 
 kCreateLink.MouseButton1Click:Connect(onCreateLink4M)
-
-kSample.MouseButton1Click:Connect(function()
-    kInput.Text = "FREETKL-DEMO-2026"
-    kStatus.Text = "Đã điền key mẫu. Bấm XÁC NHẬN để vào."
-    kStatus.TextColor3 = C.Cyan
-end)
 
 --==================================================
 -- UNLOCK / OPEN / CLOSE
@@ -1763,19 +1883,18 @@ local function setWindowOpen(open)
     if open then
         Window.Visible = true
         Window.Size = UDim2.fromOffset(0, 0)
-        Window.Position = UDim2.new(0.5, -220, 0.38, -135)
-        TweenService:Create(Window, TweenInfo.new(0.2, Enum.EasingStyle.Back), {
-            Size = UDim2.fromOffset(440, 270)
+        TweenService:Create(Window, TweenInfo.new(0.22, Enum.EasingStyle.Back), {
+            Size = UDim2.fromOffset(460, 290)
         }):Play()
         FAB.Text = "−"
-        FAB.TextColor3 = C.Purple
+        FAB.TextColor3 = C.Accent2
     else
-        TweenService:Create(Window, TweenInfo.new(0.15), {Size = UDim2.fromOffset(0, 0)}):Play()
-        task.delay(0.16, function()
+        TweenService:Create(Window, TweenInfo.new(0.16), {Size = UDim2.fromOffset(0, 0)}):Play()
+        task.delay(0.17, function()
             if not uiOpen then Window.Visible = false end
         end)
         FAB.Text = "⚡"
-        FAB.TextColor3 = C.Cyan
+        FAB.TextColor3 = C.Accent
     end
 end
 
@@ -1787,8 +1906,7 @@ local function unlockHub(key, tier)
     renderTab("ESP")
     setWindowOpen(true)
     saveKey(key)
-    toast("Key hợp lệ", "Chào mừng " .. (tier or "VIP") .. " • Key: " .. key, C.Green)
-    log("Đăng nhập thành công với key " .. key .. " (" .. tostring(tier) .. ")")
+    toast("Key hợp lệ", "Chào mừng " .. (tier or "VIP") .. "!", C.Green)
 end
 
 kVerify.MouseButton1Click:Connect(function()
@@ -1801,23 +1919,19 @@ kVerify.MouseButton1Click:Connect(function()
     end
     kVerify.Text = "ĐANG KIỂM TRA..."
     kVerify.BackgroundColor3 = C.Card
-    kVerify.TextColor3 = C.Cyan
+    kVerify.TextColor3 = C.Accent
     kStatus.Text = "Đang kiểm tra Key..."
-    kStatus.TextColor3 = C.Cyan
+    kStatus.TextColor3 = C.Accent
 
     task.spawn(function()
         local ok, tier, reason = isValidKey(key)
         kVerify.Text = "XÁC NHẬN"
-        kVerify.BackgroundColor3 = C.Cyan
+        kVerify.BackgroundColor3 = C.Accent
         kVerify.TextColor3 = C.Bg
         if ok then
             unlockHub(key, tier)
         else
-            if reason == "expired" then
-                kStatus.Text = "❌ Key này đã hết hạn!"
-            else
-                kStatus.Text = "❌ Key không hợp lệ!"
-            end
+            kStatus.Text = (reason == "expired") and "❌ Key này đã hết hạn!" or "❌ Key không hợp lệ hoặc chưa vượt Link4M!"
             kStatus.TextColor3 = C.Red
             toast("Key", "Key không hợp lệ hoặc đã hết hạn", C.Red)
         end
@@ -1832,7 +1946,20 @@ end)
 Power.MouseButton1Click:Connect(function()
     if unlocked then
         setWindowOpen(false)
-        toast("Hệ thống", "Đã ẩn menu — bấm ⚡ để mở lại", C.Cyan)
+        toast("Hệ thống", "Đã ẩn menu — bấm ⚡ để mở lại", C.Accent)
+    end
+end)
+
+-- Phím tắt ẩn/hiện
+UserInputService.InputBegan:Connect(function(input, processed)
+    if processed or not unlocked or unloaded then return end
+    local keyMap = {
+        RightShift = Enum.KeyCode.RightShift,
+        F2 = Enum.KeyCode.F2,
+        LeftCtrl = Enum.KeyCode.LeftControl
+    }
+    if input.KeyCode == (keyMap[UI_CFG.ToggleKey] or Enum.KeyCode.RightShift) then
+        setWindowOpen(not uiOpen)
     end
 end)
 
@@ -1889,7 +2016,7 @@ local function unloadHub()
     if GUI then pcall(function() GUI:Destroy() end) end
     if AlertUI then pcall(function() AlertUI:Destroy() end) end
     _G.MK_Unload = nil
-    print("[Mega Kamereon v3.3] Đã gỡ Hub sạch.")
+    print("[Mega Kamereon v3.4] Đã gỡ Hub sạch.")
 end
 _G.MK_Unload = unloadHub
 
@@ -1999,4 +2126,4 @@ task.delay(1.2, function()
     if not unloaded then setupAntiBan() end
 end)
 
-print("[Mega Kamereon Hub v3.3 FINAL] Đã tải thành công!")
+print("[Mega Kamereon Hub v3.4] Premium Glass UI đã tải thành công!")
