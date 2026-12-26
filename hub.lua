@@ -1,7 +1,7 @@
 --[[
-    STEAL AN EGG HUB v1.0
+    STEAL AN EGG HUB v2.0
     Tương thích: Delta Executor (Mobile + PC) | Tiếng Việt
-    Tính năng: ESP Trứng/Tổ/Quái | Auto Steal | Guard Bypass | Fly | Teleport | Anti-Ban
+    Mới: Ưu tiên trứng giá trị cao nhất | Bấm lấy trộm thực sự | Tele về chuồng & đặt trứng
 ]]
 
 local Players = game:GetService("Players")
@@ -19,9 +19,8 @@ local PG = LP:WaitForChild("PlayerGui")
 
 local GUI_NAME = "StealEggHubGui"
 local ALERT_NAME = "SE_Alert"
-local CONFIG_FILE = "steal_egg_hub_v1_config.json"
+local CONFIG_FILE = "steal_egg_hub_v2_config.json"
 
--- Gỡ bản cũ
 pcall(function()
     if type(_G.SE_Unload) == "function" then _G.SE_Unload() end
 end)
@@ -42,13 +41,14 @@ local C = {
     Red       = Color3.fromRGB(225,70,70),
     Green     = Color3.fromRGB(40,180,99),
     Gold      = Color3.fromRGB(245,180,40),
-    Orange    = Color3.fromRGB(255,130,0)
+    Orange    = Color3.fromRGB(255,130,0),
+    Purple    = Color3.fromRGB(155,89,182)
 }
 
 local S = {
     -- ESP
     ESP_Egg = false, ESP_Nest = false, ESP_Guard = false,
-    ESPDistance = true, ESPMaxDist = 600,
+    ESPDistance = true, ESPValue = true, ESPMaxDist = 600,
     Tracer = false, DangerAlert = true, AlertDist = 30,
 
     -- Character
@@ -59,8 +59,11 @@ local S = {
     BurstActive = false,
 
     -- Auto Steal
-    AutoSteal = false, StealSpeed = 0.25,
+    AutoSteal = false,
+    PriorityHighValue = true,
+    StealSpeed = 0.25,
     GuardBypass = false,
+    MaxPerCycle = 3,
 
     -- Utility
     AntiAFK = true, AntiVoid = true,
@@ -78,11 +81,11 @@ local S = {
 }
 
 local SAVE_KEYS = {
-    "ESP_Egg","ESP_Nest","ESP_Guard","ESPDistance","ESPMaxDist","Tracer",
+    "ESP_Egg","ESP_Nest","ESP_Guard","ESPDistance","ESPValue","ESPMaxDist","Tracer",
     "DangerAlert","AlertDist","WalkEnabled","WalkSpeed","JumpEnabled","JumpPower",
-    "InfiniteJump","Noclip","FlySpeed","AutoSteal","StealSpeed","GuardBypass",
-    "AntiAFK","AntiVoid","Fullbright","LowGFX","AntiKick","AntiRemoteBan",
-    "AntiDisconnect","SafeTeleport"
+    "InfiniteJump","Noclip","FlySpeed","AutoSteal","PriorityHighValue","StealSpeed",
+    "GuardBypass","MaxPerCycle","AntiAFK","AntiVoid","Fullbright","LowGFX",
+    "AntiKick","AntiRemoteBan","AntiDisconnect","SafeTeleport"
 }
 
 local connections = {}
@@ -92,8 +95,8 @@ local espCache = {}
 local tracerLines = {}
 local charParts = {}
 local charDecals = {}
-local stealthHiddenGuis = {}
 local lastSafeCFrame = nil
+local savedBaseCFrame = nil   -- Chuồng do người dùng lưu hoặc tự phát hiện
 local burstEnd = 0
 local lastSafeCheck = 0
 local lastAutoSteal = 0
@@ -116,14 +119,14 @@ local function hrp() local c = char(); return c and c:FindFirstChild("HumanoidRo
 local function log(msg)
     local stamp = string.format("%.1f", os.clock())
     table.insert(S.Logs, 1, "[" .. stamp .. "] " .. msg)
-    while #S.Logs > 12 do table.remove(S.Logs) end
+    while #S.Logs > 14 do table.remove(S.Logs) end
 end
 
-local function safeWait()
+local function safeWait(t)
     if S.SafeTeleport then
-        task.wait(math.random(8, 22) / 100)
+        task.wait((t or 0.12) * math.random(70, 130) / 100)
     else
-        task.wait(0.08)
+        task.wait(t or 0.1)
     end
 end
 
@@ -156,11 +159,21 @@ local function loadConfig()
 end
 
 --==================================================
--- NHẬN DIỆN ĐỐI TƯỢNG TRONG GAME
+-- PHÂN LOẠI & TÍNH GIÁ TRỊ TRỨNG
 --==================================================
-local EGG_KW = {"egg","trứng","trung","eggmodel","eggpart"}
-local NEST_KW = {"nest","tổ","base","pen","safe","zone","căn cứ","house"}
-local GUARD_KW = {"guard","monster","boss","enemy","animal","quái","bảo vệ","dragon","snake"}
+local EGG_KW = {"egg","trứng","trung","eggmodel","eggpart","petegg"}
+local NEST_KW = {"nest","chuồng","chuong","tổ","to","base","pen","home","deposit","place","căn cứ"}
+local GUARD_KW = {"guard","monster","boss","enemy","dragon","snake","spider","quái","bảo vệ"}
+
+local RARITY_SCORE = {
+    secret = 100000, admin = 100000, dev = 100000, creator = 100000,
+    mythic = 20000, rainbow = 18000, galaxy = 16000, cosmic = 15000,
+    legendary = 8000, golden = 6000, dragon = 6500, phoenix = 6000,
+    epic = 2500, crystal = 2200, diamond = 2000,
+    rare = 800, emerald = 900, ruby = 1000,
+    uncommon = 200, silver = 180,
+    common = 50, basic = 20
+}
 
 local function matchKW(text, kws)
     if type(text) ~= "string" then return false end
@@ -175,11 +188,10 @@ local function isEgg(obj)
     if obj:IsA("BasePart") then return matchKW(obj.Name, EGG_KW) end
     if obj:IsA("Model") then
         if Players:GetPlayerFromCharacter(obj) then return false end
-        local hasEgg = false
+        if matchKW(obj.Name, EGG_KW) then return true end
         for _, d in ipairs(obj:GetDescendants()) do
-            if d:IsA("BasePart") and matchKW(d.Name, EGG_KW) then hasEgg = true; break end
+            if d:IsA("BasePart") and matchKW(d.Name, EGG_KW) then return true end
         end
-        return hasEgg or matchKW(obj.Name, EGG_KW)
     end
     return false
 end
@@ -210,6 +222,89 @@ local function getPos(ad)
     return nil
 end
 
+-- Parse chuỗi giá trị kiểu "1.5K", "2M", "$5000", "10,000"
+local function parseValueString(s)
+    if type(s) ~= "string" then return 0 end
+    s = s:gsub(",", ""):gsub("%$", ""):gsub("₫", "")
+    local num, suffix = s:match("(%d+%.?%d*)%s*([KkMmBb]?)")
+    if not num then return 0 end
+    local val = tonumber(num) or 0
+    suffix = suffix:upper()
+    if suffix == "K" then val *= 1000
+    elseif suffix == "M" then val *= 1000000
+    elseif suffix == "B" then val *= 1000000000 end
+    return val
+end
+
+-- Tính giá trị trứng từ Attribute, Value object và chữ trên bảng
+local function getEggValue(obj)
+    local score = 0
+    if not obj then return 0 end
+
+    -- 1. Tên độ hiếm
+    local nameLow = obj.Name:lower()
+    for kw, pts in pairs(RARITY_SCORE) do
+        if nameLow:find(kw, 1, true) then
+            score = math.max(score, pts)
+        end
+    end
+
+    -- 2. Attribute
+    local okA, attrs = pcall(function() return obj:GetAttributes() end)
+    if okA and type(attrs) == "table" then
+        for k, v in pairs(attrs) do
+            local kl = tostring(k):lower()
+            if type(v) == "number" then
+                if kl:find("value") or kl:find("price") or kl:find("worth") or kl:find("cost") then
+                    score = math.max(score, v)
+                elseif kl:find("rarity") or kl:find("tier") then
+                    score = math.max(score, v * 500)
+                end
+            elseif type(v) == "string" then
+                local vl = v:lower()
+                for kw, pts in pairs(RARITY_SCORE) do
+                    if vl:find(kw, 1, true) then score = math.max(score, pts) end
+                end
+                local parsed = parseValueString(v)
+                if parsed > 0 then score = math.max(score, parsed) end
+            elseif type(v) == "boolean" and v == true then
+                if kl:find("secret") then score = math.max(score, 100000)
+                elseif kl:find("legend") then score = math.max(score, 8000)
+                elseif kl:find("gold") then score = math.max(score, 6000) end
+            end
+        end
+    end
+
+    -- 3. Descendant Values & BillboardGui Text
+    for _, d in ipairs(obj:GetDescendants()) do
+        if d:IsA("IntValue") or d:IsA("NumberValue") then
+            local nl = d.Name:lower()
+            if nl:find("value") or nl:find("price") or nl:find("worth") or nl:find("cost") then
+                score = math.max(score, tonumber(d.Value) or 0)
+            elseif nl:find("rarity") or nl:find("tier") then
+                score = math.max(score, (tonumber(d.Value) or 0) * 500)
+            end
+        elseif d:IsA("StringValue") then
+            local vl = d.Value:lower()
+            for kw, pts in pairs(RARITY_SCORE) do
+                if vl:find(kw, 1, true) then score = math.max(score, pts) end
+            end
+            local parsed = parseValueString(d.Value)
+            if parsed > 0 then score = math.max(score, parsed) end
+        elseif d:IsA("TextLabel") and d.Text ~= "" then
+            local tl = d.Text:lower()
+            for kw, pts in pairs(RARITY_SCORE) do
+                if tl:find(kw, 1, true) then score = math.max(score, pts) end
+            end
+            local parsed = parseValueString(d.Text)
+            if parsed > 0 then score = math.max(score, parsed) end
+        end
+    end
+
+    if score == 0 then score = 10 end
+    return score
+end
+
 --==================================================
 -- ESP
 --==================================================
@@ -238,7 +333,7 @@ local function addESP(ad, tag, color)
 
     local bb = Instance.new("BillboardGui")
     bb.Adornee = ad
-    bb.Size = UDim2.fromOffset(160, 24)
+    bb.Size = UDim2.fromOffset(180, 26)
     bb.StudsOffset = Vector3.new(0, 3, 0)
     bb.AlwaysOnTop = true
     bb.MaxDistance = S.ESPMaxDist
@@ -274,9 +369,13 @@ local function updateESP()
 
     for _, obj in ipairs(Workspace:GetDescendants()) do
         if S.ESP_Egg and isEgg(obj) then
-            addESP(obj, "[TRỨNG]", C.Gold)
+            local val = getEggValue(obj)
+            local tag = "[TRỨNG"
+            if S.ESPValue then tag = tag .. " ★" .. tostring(val) end
+            tag = tag .. "]"
+            addESP(obj, tag, C.Gold)
         elseif S.ESP_Nest and isNest(obj) then
-            addESP(obj, "[TỔ/BASE]", C.Green)
+            addESP(obj, "[CHUỒNG/TỔ]", C.Green)
         elseif S.ESP_Guard and isGuard(obj) then
             addESP(obj, "[QUÁI]", C.Red)
         end
@@ -329,7 +428,6 @@ local function updateTracers()
                     if ok and line then
                         line.Thickness = 1.5
                         line.Transparency = 0.85
-                        line.Color = isEgg(obj) and Color3.fromRGB(255,215,0) or Color3.fromRGB(255,80,80)
                         entry = {line = line}
                         tracerLines[obj] = entry
                     end
@@ -470,7 +568,6 @@ local function applyCharMods()
     end
 end
 
--- Guard Bypass: tắt CanCollide và hitbox của quái
 local function updateGuardBypass()
     if not S.GuardBypass then return end
     for _, obj in ipairs(Workspace:GetDescendants()) do
@@ -541,58 +638,136 @@ local function updateFly()
 end
 
 --==================================================
--- AUTO STEAL
+-- TÌM TRỨNG GIÁ TRỊ CAO NHẤT & CHUỒNG CỦA BẠN
 --==================================================
-local function findNearestEgg()
-    local root = hrp(); if not root then return nil end
-    local best, minD = nil, math.huge
+local function scanAllEggs()
+    local list = {}
+    local seen = {}
+    local myRoot = hrp()
+    local myPos = myRoot and myRoot.Position
+
     for _, obj in ipairs(Workspace:GetDescendants()) do
-        if isEgg(obj) then
+        if not seen[obj] and isEgg(obj) then
+            -- Bỏ qua trứng đã nằm trong nhân vật
+            local c = char()
+            if c and obj:IsDescendantOf(c) then continue end
             local pos = getPos(obj)
             if pos then
-                local d = (pos - root.Position).Magnitude
-                if d < minD then minD = d; best = obj end
+                seen[obj] = true
+                local val = getEggValue(obj)
+                local dist = myPos and (pos - myPos).Magnitude or 0
+                table.insert(list, {obj = obj, pos = pos, value = val, dist = dist})
             end
         end
     end
-    return best
+
+    table.sort(list, function(a, b)
+        if S.PriorityHighValue then
+            if a.value ~= b.value then return a.value > b.value end
+            return a.dist < b.dist
+        else
+            return a.dist < b.dist
+        end
+    end)
+    return list
 end
 
-local function findNearestNest()
-    local root = hrp(); if not root then return nil end
-    local best, minD = nil, math.huge
+-- Tìm chuồng của bạn: ưu tiên vị trí đã lưu, sau đó tìm theo Owner/Name
+local function findMyBase()
+    if savedBaseCFrame then
+        return savedBaseCFrame.Position
+    end
+
+    local best, bestScore = nil, -1
+    local myNameLow = LP.Name:lower()
+    local myDispLow = LP.DisplayName:lower()
+
     for _, obj in ipairs(Workspace:GetDescendants()) do
         if isNest(obj) then
             local pos = getPos(obj)
             if pos then
-                local d = (pos - root.Position).Magnitude
-                if d < minD then minD = d; best = obj end
+                local score = 0
+                local n = obj.Name:lower()
+                if n:find(myNameLow, 1, true) or n:find(myDispLow, 1, true) then score += 1000 end
+                if n:find("chuồng", 1, true) or n:find("nest", 1, true) or n:find("base", 1, true) or n:find("home", 1, true) then
+                    score += 50
+                end
+
+                -- Kiểm tra Attribute chủ sở hữu
+                local okA, attrs = pcall(function() return obj:GetAttributes() end)
+                if okA and type(attrs) == "table" then
+                    for k, v in pairs(attrs) do
+                        local kl = tostring(k):lower()
+                        if kl:find("owner") or kl:find("user") or kl:find("player") or kl:find("team") then
+                            if v == LP.UserId or v == LP.Name or v == LP.DisplayName then
+                                score += 2000
+                            end
+                        end
+                    end
+                end
+
+                -- Kiểm tra ObjectValue trỏ tới LP
+                for _, d in ipairs(obj:GetDescendants()) do
+                    if d:IsA("ObjectValue") and d.Value == LP then
+                        score += 2000
+                    elseif d:IsA("StringValue") and (d.Value == LP.Name or d.Value == LP.DisplayName) then
+                        score += 1500
+                    elseif d:IsA("TextLabel") and d.Text ~= "" then
+                        local tl = d.Text:lower()
+                        if tl:find(myNameLow, 1, true) or tl:find(myDispLow, 1, true) then
+                            score += 1000
+                        end
+                    end
+                end
+
+                if score > bestScore then
+                    bestScore = score
+                    best = pos
+                end
             end
         end
     end
-    return best
+
+    if best then return best end
+    return lastSafeCFrame and lastSafeCFrame.Position or nil
 end
 
-local function triggerPrompt(inst)
-    if not inst then return end
+--==================================================
+-- TƯƠNG TÁC: BẤM "LẤY TRỘM" / "ĐẶT TRỨNG"
+--==================================================
+local function triggerProximityAndClick(inst)
+    if not inst then return false end
+    local fired = false
+
     local function tryOne(o)
+        if not o then return end
         local p = o:FindFirstChildOfClass("ProximityPrompt")
         if p then
-            pcall(function()
-                p.HoldDuration = 0
-                p.MaxActivationDistance = 150
-                p.RequiresLineOfSight = false
-                p:InputHoldBegin()
-                p:InputHoldEnd()
+            local ok = pcall(function()
+                if type(fireproximityprompt) == "function" then
+                    fireproximityprompt(p)
+                else
+                    p.HoldDuration = 0
+                    p.MaxActivationDistance = 200
+                    p.RequiresLineOfSight = false
+                    p:InputHoldBegin()
+                    task.wait(0.05)
+                    p:InputHoldEnd()
+                end
             end)
+            if ok then fired = true end
         end
         local cd = o:FindFirstChildOfClass("ClickDetector")
         if cd then
-            pcall(function()
-                if fireclickdetector then fireclickdetector(cd) end
+            local ok = pcall(function()
+                if type(fireclickdetector) == "function" then
+                    fireclickdetector(cd, 0)
+                end
             end)
+            if ok then fired = true end
         end
     end
+
     tryOne(inst)
     if inst:IsA("Model") then
         for _, d in ipairs(inst:GetDescendants()) do
@@ -601,9 +776,152 @@ local function triggerPrompt(inst)
             end
         end
     end
+    return fired
 end
 
-local function autoStealLoop()
+-- Bấm nút GUI theo từ khóa (Lấy trộm / Steal / Đặt / Nộp / Place / Deposit)
+local function clickGuiByKeywords(kws)
+    local count = 0
+    pcall(function()
+        for _, obj in ipairs(PG:GetDescendants()) do
+            if obj:IsA("TextButton") or obj:IsA("ImageButton") then
+                local txt = ""
+                if obj:IsA("TextButton") then txt = obj.Text:lower() end
+                for _, d in ipairs(obj:GetDescendants()) do
+                    if d:IsA("TextLabel") and d.Text ~= "" then
+                        txt = txt .. " " .. d.Text:lower()
+                    end
+                end
+                for _, kw in ipairs(kws) do
+                    if txt:find(kw, 1, true) or obj.Name:lower():find(kw, 1, true) then
+                        pcall(function()
+                            if type(firesignal) == "function" then
+                                firesignal(obj.MouseButton1Click)
+                                firesignal(obj.Activated)
+                            else
+                                obj:Click()
+                            end
+                        end)
+                        count += 1
+                        break
+                    end
+                end
+            end
+        end
+    end)
+    return count
+end
+
+-- Bắn Remote liên quan đến đặt trứng / trộm trứng
+local function fireEggRemotes(stageKeywords)
+    local fired = 0
+    for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
+        if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
+            local low = obj.Name:lower()
+            for _, kw in ipairs(stageKeywords) do
+                if low:find(kw, 1, true) then
+                    if obj:IsA("RemoteEvent") then
+                        pcall(function() obj:FireServer() end)
+                    else
+                        pcall(function() obj:InvokeServer() end)
+                    end
+                    fired += 1
+                    break
+                end
+            end
+        end
+    end
+    return fired
+end
+
+-- Kích hoạt Tool cầm tay (nếu có)
+local function activateCarryTools()
+    local c = char()
+    local containers = {c, LP:FindFirstChildOfClass("Backpack")}
+    for _, cont in ipairs(containers) do
+        if cont then
+            for _, obj in ipairs(cont:GetChildren()) do
+                if obj:IsA("Tool") then
+                    local n = obj.Name:lower()
+                    if n:find("egg") or n:find("trứng") or n:find("steal") or n:find("gậy") or n:find("stick") then
+                        pcall(function() obj:Activate() end)
+                    end
+                end
+            end
+        end
+    end
+end
+
+-- Kiểm tra xem nhân vật đang cầm trứng hay không
+local function isCarryingEgg()
+    local c = char()
+    if not c then return false end
+    for _, d in ipairs(c:GetDescendants()) do
+        if (d:IsA("BasePart") or d:IsA("Model") or d:IsA("Tool")) then
+            if matchKW(d.Name, EGG_KW) then return true end
+        end
+    end
+    return false
+end
+
+local function stealSpecificEgg(eggInfo)
+    local root = hrp()
+    if not root or not eggInfo or not eggInfo.obj or not eggInfo.obj.Parent then
+        return false
+    end
+
+    local egg = eggInfo.obj
+    local pos = eggInfo.pos
+    if not pos then return false end
+
+    log(string.format("🎯 Nhắm trứng ★%d tại %dm", eggInfo.value, math.floor(eggInfo.dist or 0)))
+
+    -- 1. Tele sát trứng để hiện prompt
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.CFrame = CFrame.new(pos + Vector3.new(0, 2.5, 0))
+    task.wait(0.18)
+
+    -- 2. Bấm lấy trộm
+    triggerProximityAndClick(egg)
+    clickGuiByKeywords({"lấy trộm", "lay trom", "steal", "nhặt", "nhặt trứng", "take"})
+    activateCarryTools()
+    fireEggRemotes({"steal", "pickup", "takeegg", "grab", "collectegg"})
+    task.wait(0.25)
+
+    -- Thử lại lần 2 nếu chưa cầm được
+    if not isCarryingEgg() and egg.Parent then
+        triggerProximityAndClick(egg)
+        clickGuiByKeywords({"lấy trộm", "steal", "nhặt"})
+        task.wait(0.2)
+    end
+
+    -- 3. Tìm chuồng của bạn và tele về
+    local basePos = findMyBase()
+    if not basePos then
+        log("Chưa xác định được chuồng! Hãy bấm 'Lưu Chuồng'")
+        return false
+    end
+
+    safeWait(S.StealSpeed)
+    root.AssemblyLinearVelocity = Vector3.zero
+    root.CFrame = CFrame.new(basePos + Vector3.new(0, 2.5, 0))
+    task.wait(0.2)
+
+    -- 4. Đặt / nộp trứng vào chuồng
+    triggerProximityAndClick(char()) -- prompt ngay dưới chân nhân vật
+    clickGuiByKeywords({"đặt", "dat", "nộp", "nop", "place", "deposit", "sell", "bán", "thu"})
+    fireEggRemotes({"place", "deposit", "drop", "nest", "sell", "store"})
+    activateCarryTools()
+
+    -- Đè nhân vật vào chuồng để kích hoạt Touched nếu game dùng va chạm
+    task.wait(0.12)
+    root.CFrame = CFrame.new(basePos)
+
+    log("✅ Đã mang trứng ★" .. tostring(eggInfo.value) .. " về chuồng và đặt")
+    return true
+end
+
+local function autoStealCycle()
     if stealing or unloaded then return end
     local root = hrp()
     if not root then return end
@@ -611,31 +929,27 @@ local function autoStealLoop()
     stealing = true
     task.spawn(function()
         local ok, err = pcall(function()
-            local egg = findNearestEgg()
-            if not egg then log("Không tìm thấy trứng"); return end
-            local eggPos = getPos(egg)
-            if not eggPos then return end
-
-            -- Teleport tới trứng
-            root.AssemblyLinearVelocity = Vector3.zero
-            root.CFrame = CFrame.new(eggPos + Vector3.new(0, 3, 0))
-            task.wait(0.15)
-            triggerPrompt(egg)
-
-            -- Tìm tổ gần nhất và mang về
-            local nest = findNearestNest()
-            if nest then
-                local nestPos = getPos(nest)
-                if nestPos then
-                    task.wait(S.StealSpeed)
-                    root.AssemblyLinearVelocity = Vector3.zero
-                    root.CFrame = CFrame.new(nestPos + Vector3.new(0, 3, 0))
-                    triggerPrompt(nest)
-                end
+            local eggs = scanAllEggs()
+            if #eggs == 0 then
+                log("Không tìm thấy trứng nào")
+                return
             end
-            log("Auto Steal: Đã trộm và mang về tổ")
+
+            local limit = math.max(1, tonumber(S.MaxPerCycle) or 3)
+            local done = 0
+            for i = 1, math.min(#eggs, limit) do
+                if unloaded or not eggs[i] or not eggs[i].obj.Parent then break end
+                if not S.AutoSteal and i > 1 then break end
+                local success = stealSpecificEgg(eggs[i])
+                if success then done += 1 end
+                safeWait(0.2)
+            end
+
+            log("Chu trình trộm hoàn tất: " .. done .. "/" .. math.min(#eggs, limit))
         end)
-        if not ok then log("Lỗi Auto Steal: " .. tostring(err)) end
+        if not ok then
+            log("Lỗi Auto Steal: " .. tostring(err))
+        end
         stealing = false
     end)
 end
@@ -809,8 +1123,8 @@ track(UserInputService.InputEnded:Connect(function(input)
 end))
 
 Window = Instance.new("Frame", GUI)
-Window.Size = UDim2.fromOffset(530, 290)
-Window.Position = UDim2.new(0.5, -265, 0.5, -145)
+Window.Size = UDim2.fromOffset(540, 300)
+Window.Position = UDim2.new(0.5, -270, 0.5, -150)
 Window.BackgroundColor3 = C.Bg
 Window.BorderSizePixel = 0
 Window.ClipsDescendants = true
@@ -824,7 +1138,7 @@ ToggleBar = Instance.new("TextButton", GUI)
 ToggleBar.Size = UDim2.fromOffset(150, 34)
 ToggleBar.Position = UDim2.new(0, 10, 0, 62)
 ToggleBar.BackgroundColor3 = C.White
-ToggleBar.Text = "☰ STEAL AN EGG HUB"
+ToggleBar.Text = "☰ STEAL AN EGG v2"
 ToggleBar.TextColor3 = C.TextDark
 ToggleBar.Font = Enum.Font.GothamBold
 ToggleBar.TextSize = 11
@@ -842,7 +1156,7 @@ local function toggleMenu()
     lastToggle = os.clock()
     uiOpen = not uiOpen
     Window.Visible = uiOpen and not panicMode
-    ToggleBar.Text = uiOpen and "☰ STEAL AN EGG HUB" or "☰ MỞ MENU"
+    ToggleBar.Text = uiOpen and "☰ STEAL AN EGG v2" or "☰ MỞ MENU"
     ToggleBar.BackgroundColor3 = uiOpen and C.White or C.TealLight
     ToggleBar.TextColor3 = uiOpen and C.TextDark or C.Teal
 end
@@ -896,10 +1210,10 @@ local Title = Instance.new("TextLabel", Top)
 Title.Size = UDim2.new(1, -65, 1, 0)
 Title.Position = UDim2.fromOffset(30, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "STEAL AN EGG HUB • v1.0"
+Title.Text = "STEAL AN EGG • v2.0 (HIGH VALUE + PLACE)"
 Title.TextColor3 = C.TextDark
 Title.Font = Enum.Font.GothamBold
-Title.TextSize = 11
+Title.TextSize = 10
 Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Active = false
 
@@ -920,7 +1234,7 @@ end)
 
 local Sidebar = Instance.new("ScrollingFrame", Window)
 Sidebar.Position = UDim2.fromOffset(0, 30)
-Sidebar.Size = UDim2.fromOffset(90, 230)
+Sidebar.Size = UDim2.fromOffset(90, 240)
 Sidebar.BackgroundColor3 = C.Sidebar
 Sidebar.BorderSizePixel = 0
 Sidebar.ScrollBarThickness = 0
@@ -1112,9 +1426,10 @@ local function renderTab(tab)
         groupTitle("HIỂN THỊ QUA TƯỜNG")
         local g = grid()
         toggle(g, "ESP Trứng", "ESP_Egg")
-        toggle(g, "ESP Tổ / Base", "ESP_Nest")
+        toggle(g, "ESP Chuồng / Tổ", "ESP_Nest")
         toggle(g, "ESP Quái canh gác", "ESP_Guard")
         toggle(g, "Khoảng cách [m]", "ESPDistance")
+        toggle(g, "Hiện giá trị ★", "ESPValue")
         toggle(g, "Tracer Line", "Tracer")
         toggle(g, "Cảnh báo nguy hiểm", "DangerAlert")
         choices("TẦM ESP (STUD)", {250, 400, 600, 900}, "ESPMaxDist")
@@ -1133,29 +1448,56 @@ local function renderTab(tab)
         end, C.Teal)
 
     elseif tab == "TỰ ĐỘNG" then
-        groupTitle("TỰ ĐỘNG TRỘM TRỨNG")
+        groupTitle("TRỘM TRỨNG GIÁ TRỊ CAO NHẤT")
         local gAuto = grid()
         toggle(gAuto, "Auto Steal (Tự động trộm)", "AutoSteal", function(v)
-            if v then
-                log("Bật Auto Steal")
-            else
-                log("Tắt Auto Steal")
-            end
+            if v then log("Bật Auto Steal") else log("Tắt Auto Steal") end
         end)
-        action(gAuto, "🚀 Trộm trứng ngay", function()
-            autoStealLoop()
+        toggle(gAuto, "Ưu tiên trứng ★ cao nhất", "PriorityHighValue")
+        action(gAuto, "🚀 Trộm trứng ★ cao nhất ngay", function()
+            autoStealCycle()
         end, C.Green)
+        action(gAuto, "📦 Về chuồng & đặt trứng", function()
+            local root = hrp()
+            local basePos = findMyBase()
+            if root and basePos then
+                root.AssemblyLinearVelocity = Vector3.zero
+                root.CFrame = CFrame.new(basePos + Vector3.new(0, 2.5, 0))
+                task.wait(0.15)
+                triggerProximityAndClick(char())
+                clickGuiByKeywords({"đặt", "dat", "nộp", "nop", "place", "deposit", "sell", "bán", "thu"})
+                fireEggRemotes({"place", "deposit", "drop", "nest", "sell", "store"})
+                log("Đã đặt trứng tại chuồng")
+            else
+                log("Chưa rõ chuồng — hãy bấm 'Lưu Chuồng'")
+            end
+        end, C.Teal)
+
+        choices("SỐ TRỨNG MỖI LƯỢT", {1, 3, 5}, "MaxPerCycle")
         choices("TỐC ĐỘ TRỘM (giây)", {0.1, 0.25, 0.5}, "StealSpeed")
+
+        groupTitle("CHUỒNG CỦA BẠN")
+        local gBase = grid()
+        action(gBase, "🎯 Lưu Chuồng Hiện Tại", function()
+            local root = hrp()
+            if root then
+                savedBaseCFrame = root.CFrame
+                log("Đã lưu chuồng tại Y=" .. math.floor(root.Position.Y))
+            end
+        end, C.Purple)
+        action(gBase, "📍 Tele về chuồng đã lưu", function()
+            if savedBaseCFrame then
+                teleportTo(savedBaseCFrame.Position)
+            else
+                local p = findMyBase()
+                if p then teleportTo(p) else log("Chưa lưu chuồng") end
+            end
+        end, C.Green)
 
         groupTitle("CHỐNG QUÁI")
         local gGuard = grid()
         toggle(gGuard, "Guard Bypass (Tắt hitbox quái)", "GuardBypass", function(v)
-            if v then
-                log("Bật Guard Bypass")
-                updateGuardBypass()
-            else
-                log("Tắt Guard Bypass")
-            end
+            if v then updateGuardBypass(); log("Bật Guard Bypass") else log("Tắt Guard Bypass") end
         end)
 
     elseif tab == "DI CHUYỂN" then
@@ -1187,23 +1529,18 @@ local function renderTab(tab)
 
         groupTitle("TELEPORT")
         local gTp = grid()
-        action(gTp, "⚡ Tới trứng gần nhất", function()
-            local egg = findNearestEgg()
-            if egg then
-                local pos = getPos(egg)
-                if pos then teleportTo(pos) end
+        action(gTp, "⚡ Tới trứng ★ cao nhất", function()
+            local eggs = scanAllEggs()
+            if #eggs > 0 then
+                teleportTo(eggs[1].pos)
+                log("Tele tới trứng ★" .. tostring(eggs[1].value))
             else
                 log("Không tìm thấy trứng")
             end
         end, C.Gold)
-        action(gTp, "🏠 Về tổ gần nhất", function()
-            local nest = findNearestNest()
-            if nest then
-                local pos = getPos(nest)
-                if pos then teleportTo(pos) end
-            else
-                log("Không tìm thấy tổ")
-            end
+        action(gTp, "🏠 Về chuồng của bạn", function()
+            local basePos = findMyBase()
+            if basePos then teleportTo(basePos) else log("Không tìm thấy chuồng") end
         end, C.Green)
         action(gTp, "👤 Tới người chơi gần nhất", function()
             local p = findNearestPlayer()
@@ -1215,12 +1552,12 @@ local function renderTab(tab)
         end)
 
         groupTitle("VỊ TRÍ AN TOÀN")
-        local g2 = grid()
-        action(g2, "Lưu vị trí", function()
+        local gSafe = grid()
+        action(gSafe, "Lưu vị trí", function()
             local root = hrp()
             if root then lastSafeCFrame = root.CFrame; log("Đã lưu vị trí") end
         end)
-        action(g2, "Quay lại vị trí", function()
+        action(gSafe, "Quay lại vị trí", function()
             local root = hrp()
             if root and lastSafeCFrame then
                 root.AssemblyLinearVelocity = Vector3.zero
@@ -1306,27 +1643,29 @@ local function quickButton(text, cb)
     b.MouseButton1Click:Connect(cb)
 end
 
-quickButton("🚀 TRỘM", autoStealLoop)
-quickButton("⚡ TELE", function()
-    local egg = findNearestEgg()
-    if egg then
-        local pos = getPos(egg)
-        if pos then teleportTo(pos) end
+quickButton("🚀 TRỘM★", autoStealCycle)
+quickButton("🏠 CHUỒNG", function()
+    local root = hrp()
+    local basePos = findMyBase()
+    if root and basePos then
+        root.AssemblyLinearVelocity = Vector3.zero
+        root.CFrame = CFrame.new(basePos + Vector3.new(0, 2.5, 0))
+        task.wait(0.15)
+        clickGuiByKeywords({"đặt", "nộp", "place", "deposit", "sell", "bán", "thu"})
+        fireEggRemotes({"place", "deposit", "drop", "nest", "sell", "store"})
+    end
+end)
+quickButton("🎯 LƯU TỔ", function()
+    local root = hrp()
+    if root then
+        savedBaseCFrame = root.CFrame
+        log("Đã lưu chuồng tại Y=" .. math.floor(root.Position.Y))
     end
 end)
 quickButton("🧹 ESP", function()
     S.ESP_Egg = false; S.ESP_Nest = false; S.ESP_Guard = false
     S.Tracer = false; S.DangerAlert = false
     clearESP(); clearTracers(); syncToggles()
-end)
-quickButton("🛡 FIX", function()
-    S.Noclip = false
-    for part in pairs(charParts) do
-        if part and part.Parent then part.CanCollide = true; part.Anchored = false end
-    end
-    local h = hum()
-    if h then h.WalkSpeed = 16; h.PlatformStand = false end
-    syncToggles()
 end)
 quickButton("☀ SÁNG", function()
     setFullbright(not S.Fullbright)
@@ -1357,7 +1696,7 @@ PanicBtn.MouseButton1Click:Connect(function()
 end)
 
 HUD = Instance.new("Frame", GUI)
-HUD.Size = UDim2.fromOffset(150, 62)
+HUD.Size = UDim2.fromOffset(160, 62)
 HUD.Position = UDim2.new(0, 10, 1, -72)
 HUD.BackgroundColor3 = C.White
 HUD.ZIndex = 30
@@ -1456,7 +1795,7 @@ local function unloadHub()
     if GUI then pcall(function() GUI:Destroy() end) end
     if AlertUI then pcall(function() AlertUI:Destroy() end) end
     _G.SE_Unload = nil
-    print("[Steal An Egg Hub v1.0] Đã gỡ Hub sạch.")
+    print("[Steal An Egg Hub v2.0] Đã gỡ Hub sạch.")
 end
 _G.SE_Unload = unloadHub
 
@@ -1532,9 +1871,9 @@ track(RunService.Heartbeat:Connect(function()
         end
     end
 
-    if S.AutoSteal and not stealing and now - lastAutoSteal >= 1.0 then
+    if S.AutoSteal and not stealing and now - lastAutoSteal >= 1.2 then
         lastAutoSteal = now
-        autoStealLoop()
+        autoStealCycle()
     end
 
     if now - lastHud >= 1 then
@@ -1567,15 +1906,15 @@ local okInit, errInit = pcall(function()
     renderTab("ESP")
     Window.Visible = true
     ToggleBar.Visible = true
-    ToggleBar.Text = "☰ STEAL AN EGG HUB"
+    ToggleBar.Text = "☰ STEAL AN EGG v2"
     uiOpen = true
 end)
 
 if okInit then
-    log("v1.0 sẵn sàng")
-    print("[Steal An Egg Hub v1.0] Đã tải thành công! Bấm '☰ STEAL AN EGG HUB' để mở menu.")
+    log("v2.0 sẵn sàng — trứng ★ cao nhất + bấm lấy trộm + đặt ở chuồng")
+    print("[Steal An Egg Hub v2.0] Đã tải thành công!")
 else
-    warn("[Steal An Egg Hub v1.0] Lỗi khởi tạo: " .. tostring(errInit))
+    warn("[Steal An Egg Hub v2.0] Lỗi khởi tạo: " .. tostring(errInit))
 end
 
 task.delay(1.2, function()
