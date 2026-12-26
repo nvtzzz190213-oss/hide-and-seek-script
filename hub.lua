@@ -1,7 +1,7 @@
 --[[
-    STEAL AN EGG HUB v2.0
+    MEGA KAMEREON HUB v1.0
     Tương thích: Delta Executor (Mobile + PC) | Tiếng Việt
-    Mới: Ưu tiên trứng giá trị cao nhất | Bấm lấy trộm thực sự | Tele về chuồng & đặt trứng
+    Tính năng: ESP Vai trò | Auto Paint | Stealth | Aim Lock | Hitbox | Fly | Anti-Ban
 ]]
 
 local Players = game:GetService("Players")
@@ -17,12 +17,12 @@ local HttpService = game:GetService("HttpService")
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
-local GUI_NAME = "StealEggHubGui"
-local ALERT_NAME = "SE_Alert"
-local CONFIG_FILE = "steal_egg_hub_v2_config.json"
+local GUI_NAME = "MegaKamereonGui"
+local ALERT_NAME = "MK_Alert"
+local CONFIG_FILE = "mega_kamereon_v1_config.json"
 
 pcall(function()
-    if type(_G.SE_Unload) == "function" then _G.SE_Unload() end
+    if type(_G.MK_Unload) == "function" then _G.MK_Unload() end
 end)
 pcall(function()
     local a = PG:FindFirstChild(GUI_NAME); if a then a:Destroy() end
@@ -47,23 +47,23 @@ local C = {
 
 local S = {
     -- ESP
-    ESP_Egg = false, ESP_Nest = false, ESP_Guard = false,
-    ESPDistance = true, ESPValue = true, ESPMaxDist = 600,
-    Tracer = false, DangerAlert = true, AlertDist = 30,
+    ESP_Seeker = true, ESP_Hider = true, ESP_Spectator = false,
+    ESPDistance = true, ESPMaxDist = 500, Tracer = false,
+    DangerAlert = true, AlertDist = 35,
+
+    -- Hider
+    AutoPaint = false, Stealth = false, Freeze = false,
+
+    -- Seeker
+    AimLock = false, AimFOV = 120, AimSmoothness = 0.15,
+    HitboxExpander = false, HitboxSize = 15,
 
     -- Character
-    WalkEnabled = false, WalkSpeed = 45,
-    JumpEnabled = false, JumpPower = 90,
+    WalkEnabled = false, WalkSpeed = 35,
+    JumpEnabled = false, JumpPower = 85,
     InfiniteJump = false, Noclip = false,
     Fly = false, FlySpeed = 60,
     BurstActive = false,
-
-    -- Auto Steal
-    AutoSteal = false,
-    PriorityHighValue = true,
-    StealSpeed = 0.25,
-    GuardBypass = false,
-    MaxPerCycle = 3,
 
     -- Utility
     AntiAFK = true, AntiVoid = true,
@@ -81,11 +81,12 @@ local S = {
 }
 
 local SAVE_KEYS = {
-    "ESP_Egg","ESP_Nest","ESP_Guard","ESPDistance","ESPValue","ESPMaxDist","Tracer",
-    "DangerAlert","AlertDist","WalkEnabled","WalkSpeed","JumpEnabled","JumpPower",
-    "InfiniteJump","Noclip","FlySpeed","AutoSteal","PriorityHighValue","StealSpeed",
-    "GuardBypass","MaxPerCycle","AntiAFK","AntiVoid","Fullbright","LowGFX",
-    "AntiKick","AntiRemoteBan","AntiDisconnect","SafeTeleport"
+    "ESP_Seeker","ESP_Hider","ESP_Spectator","ESPDistance","ESPMaxDist","Tracer",
+    "DangerAlert","AlertDist","AutoPaint","Stealth","Freeze",
+    "AimLock","AimFOV","AimSmoothness","HitboxExpander","HitboxSize",
+    "WalkEnabled","WalkSpeed","JumpEnabled","JumpPower","InfiniteJump","Noclip",
+    "FlySpeed","AntiAFK","AntiVoid","Fullbright","LowGFX","AntiKick",
+    "AntiRemoteBan","AntiDisconnect","SafeTeleport"
 }
 
 local connections = {}
@@ -95,12 +96,10 @@ local espCache = {}
 local tracerLines = {}
 local charParts = {}
 local charDecals = {}
+local stealthHiddenGuis = {}
 local lastSafeCFrame = nil
-local savedBaseCFrame = nil   -- Chuồng do người dùng lưu hoặc tự phát hiện
 local burstEnd = 0
 local lastSafeCheck = 0
-local lastAutoSteal = 0
-local stealing = false
 local lowGfxOriginals = {}
 local lowGfxRunning = false
 local fullbrightOriginal = nil
@@ -108,6 +107,7 @@ local panicMode = false
 local unloaded = false
 local antiBanHooked = false
 local flyBV, flyBG
+local aimTarget = nil
 
 local GUI, AlertUI, AlertLabel, alertEdges, Window, ToggleBar, Body
 local HUD, HUDText
@@ -159,21 +159,11 @@ local function loadConfig()
 end
 
 --==================================================
--- PHÂN LOẠI & TÍNH GIÁ TRỊ TRỨNG
+-- NHẬN DIỆN VAI TRÒ
 --==================================================
-local EGG_KW = {"egg","trứng","trung","eggmodel","eggpart","petegg"}
-local NEST_KW = {"nest","chuồng","chuong","tổ","to","base","pen","home","deposit","place","căn cứ"}
-local GUARD_KW = {"guard","monster","boss","enemy","dragon","snake","spider","quái","bảo vệ"}
-
-local RARITY_SCORE = {
-    secret = 100000, admin = 100000, dev = 100000, creator = 100000,
-    mythic = 20000, rainbow = 18000, galaxy = 16000, cosmic = 15000,
-    legendary = 8000, golden = 6000, dragon = 6500, phoenix = 6000,
-    epic = 2500, crystal = 2200, diamond = 2000,
-    rare = 800, emerald = 900, ruby = 1000,
-    uncommon = 200, silver = 180,
-    common = 50, basic = 20
-}
+local SEEKER_KW = {"seeker","hunter","thợ săn","tho san","shooter"}
+local HIDER_KW = {"hider","chameleon","tắc kè","tac ke","camper","hider"}
+local SPEC_KW = {"spectator","spectate","khán giả"}
 
 local function matchKW(text, kws)
     if type(text) ~= "string" then return false end
@@ -184,125 +174,40 @@ local function matchKW(text, kws)
     return false
 end
 
-local function isEgg(obj)
-    if obj:IsA("BasePart") then return matchKW(obj.Name, EGG_KW) end
-    if obj:IsA("Model") then
-        if Players:GetPlayerFromCharacter(obj) then return false end
-        if matchKW(obj.Name, EGG_KW) then return true end
-        for _, d in ipairs(obj:GetDescendants()) do
-            if d:IsA("BasePart") and matchKW(d.Name, EGG_KW) then return true end
-        end
+local function getPlayerRole(p)
+    if not p then return "Unknown" end
+    if p.Team then
+        if matchKW(p.Team.Name, SEEKER_KW) then return "Seeker" end
+        if matchKW(p.Team.Name, HIDER_KW) then return "Hider" end
+        if matchKW(p.Team.Name, SPEC_KW) then return "Spectator" end
     end
-    return false
-end
-
-local function isNest(obj)
-    if obj:IsA("BasePart") then return matchKW(obj.Name, NEST_KW) end
-    if obj:IsA("Model") then
-        if Players:GetPlayerFromCharacter(obj) then return false end
-        return matchKW(obj.Name, NEST_KW)
-    end
-    return false
-end
-
-local function isGuard(obj)
-    if obj:IsA("Model") then
-        if Players:GetPlayerFromCharacter(obj) then return false end
-        return matchKW(obj.Name, GUARD_KW)
-    end
-    return false
-end
-
-local function getPos(ad)
-    if ad:IsA("BasePart") then return ad.Position end
-    if ad:IsA("Model") then
-        local r = ad:FindFirstChild("HumanoidRootPart") or ad:FindFirstChildWhichIsA("BasePart")
-        return r and r.Position
-    end
-    return nil
-end
-
--- Parse chuỗi giá trị kiểu "1.5K", "2M", "$5000", "10,000"
-local function parseValueString(s)
-    if type(s) ~= "string" then return 0 end
-    s = s:gsub(",", ""):gsub("%$", ""):gsub("₫", "")
-    local num, suffix = s:match("(%d+%.?%d*)%s*([KkMmBb]?)")
-    if not num then return 0 end
-    local val = tonumber(num) or 0
-    suffix = suffix:upper()
-    if suffix == "K" then val *= 1000
-    elseif suffix == "M" then val *= 1000000
-    elseif suffix == "B" then val *= 1000000000 end
-    return val
-end
-
--- Tính giá trị trứng từ Attribute, Value object và chữ trên bảng
-local function getEggValue(obj)
-    local score = 0
-    if not obj then return 0 end
-
-    -- 1. Tên độ hiếm
-    local nameLow = obj.Name:lower()
-    for kw, pts in pairs(RARITY_SCORE) do
-        if nameLow:find(kw, 1, true) then
-            score = math.max(score, pts)
-        end
-    end
-
-    -- 2. Attribute
-    local okA, attrs = pcall(function() return obj:GetAttributes() end)
-    if okA and type(attrs) == "table" then
-        for k, v in pairs(attrs) do
-            local kl = tostring(k):lower()
-            if type(v) == "number" then
-                if kl:find("value") or kl:find("price") or kl:find("worth") or kl:find("cost") then
-                    score = math.max(score, v)
-                elseif kl:find("rarity") or kl:find("tier") then
-                    score = math.max(score, v * 500)
+    local c = p.Character
+    if c then
+        local okA, attrs = pcall(function() return c:GetAttributes() end)
+        if okA and type(attrs) == "table" then
+            for k, v in pairs(attrs) do
+                local kl = tostring(k):lower()
+                if kl:find("role") or kl:find("team") or kl:find("class") then
+                    if type(v) == "string" then
+                        if matchKW(v, SEEKER_KW) then return "Seeker" end
+                        if matchKW(v, HIDER_KW) then return "Hider" end
+                    end
                 end
-            elseif type(v) == "string" then
-                local vl = v:lower()
-                for kw, pts in pairs(RARITY_SCORE) do
-                    if vl:find(kw, 1, true) then score = math.max(score, pts) end
-                end
-                local parsed = parseValueString(v)
-                if parsed > 0 then score = math.max(score, parsed) end
-            elseif type(v) == "boolean" and v == true then
-                if kl:find("secret") then score = math.max(score, 100000)
-                elseif kl:find("legend") then score = math.max(score, 8000)
-                elseif kl:find("gold") then score = math.max(score, 6000) end
+            end
+        end
+        for _, obj in ipairs(c:GetChildren()) do
+            if obj:IsA("StringValue") and (obj.Name:lower():find("role") or obj.Name:lower():find("team")) then
+                if matchKW(obj.Value, SEEKER_KW) then return "Seeker" end
+                if matchKW(obj.Value, HIDER_KW) then return "Hider" end
             end
         end
     end
-
-    -- 3. Descendant Values & BillboardGui Text
-    for _, d in ipairs(obj:GetDescendants()) do
-        if d:IsA("IntValue") or d:IsA("NumberValue") then
-            local nl = d.Name:lower()
-            if nl:find("value") or nl:find("price") or nl:find("worth") or nl:find("cost") then
-                score = math.max(score, tonumber(d.Value) or 0)
-            elseif nl:find("rarity") or nl:find("tier") then
-                score = math.max(score, (tonumber(d.Value) or 0) * 500)
-            end
-        elseif d:IsA("StringValue") then
-            local vl = d.Value:lower()
-            for kw, pts in pairs(RARITY_SCORE) do
-                if vl:find(kw, 1, true) then score = math.max(score, pts) end
-            end
-            local parsed = parseValueString(d.Value)
-            if parsed > 0 then score = math.max(score, parsed) end
-        elseif d:IsA("TextLabel") and d.Text ~= "" then
-            local tl = d.Text:lower()
-            for kw, pts in pairs(RARITY_SCORE) do
-                if tl:find(kw, 1, true) then score = math.max(score, pts) end
-            end
-            local parsed = parseValueString(d.Text)
-            if parsed > 0 then score = math.max(score, parsed) end
-        end
+    if p:GetAttribute("Role") then
+        local r = tostring(p:GetAttribute("Role"))
+        if matchKW(r, SEEKER_KW) then return "Seeker" end
+        if matchKW(r, HIDER_KW) then return "Hider" end
     end
-
-    if score == 0 then score = 10 end
-    return score
+    return "Unknown"
 end
 
 --==================================================
@@ -333,7 +238,7 @@ local function addESP(ad, tag, color)
 
     local bb = Instance.new("BillboardGui")
     bb.Adornee = ad
-    bb.Size = UDim2.fromOffset(180, 26)
+    bb.Size = UDim2.fromOffset(160, 24)
     bb.StudsOffset = Vector3.new(0, 3, 0)
     bb.AlwaysOnTop = true
     bb.MaxDistance = S.ESPMaxDist
@@ -358,7 +263,7 @@ local function updateESP()
         if not ad or not ad.Parent then removeESP(ad) end
     end
 
-    if not S.ESP_Egg and not S.ESP_Nest and not S.ESP_Guard then
+    if not S.ESP_Seeker and not S.ESP_Hider and not S.ESP_Spectator then
         if next(espCache) then clearESP() end
         return
     end
@@ -367,22 +272,39 @@ local function updateESP()
     if not myRoot then return end
     local myPos = myRoot.Position
 
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if S.ESP_Egg and isEgg(obj) then
-            local val = getEggValue(obj)
-            local tag = "[TRỨNG"
-            if S.ESPValue then tag = tag .. " ★" .. tostring(val) end
-            tag = tag .. "]"
-            addESP(obj, tag, C.Gold)
-        elseif S.ESP_Nest and isNest(obj) then
-            addESP(obj, "[CHUỒNG/TỔ]", C.Green)
-        elseif S.ESP_Guard and isGuard(obj) then
-            addESP(obj, "[QUÁI]", C.Red)
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+            local role = getPlayerRole(p)
+            local show = false
+            local color = C.Green
+            local tag = ""
+
+            if role == "Seeker" and S.ESP_Seeker then
+                show = true; color = C.Orange; tag = "[SEEKER]"
+            elseif role == "Hider" and S.ESP_Hider then
+                show = true; color = C.Green; tag = "[HIDER]"
+            elseif role == "Spectator" and S.ESP_Spectator then
+                show = true; color = C.Gold; tag = "[SPEC]"
+            end
+
+            if show then
+                local root = p.Character.HumanoidRootPart
+                local dist = (root.Position - myPos).Magnitude
+                local text = tag .. " " .. p.DisplayName
+                if S.ESPDistance then
+                    text = text .. " [" .. math.floor(dist) .. "m]"
+                end
+                addESP(p.Character, text, color)
+            end
         end
     end
 
     for ad, e in pairs(espCache) do
-        local pos = getPos(ad)
+        local pos
+        if ad:IsA("Model") then
+            local r = ad:FindFirstChild("HumanoidRootPart")
+            pos = r and r.Position
+        end
         if pos then
             local dist = (pos - myPos).Magnitude
             if S.ESPDistance then
@@ -417,30 +339,35 @@ local function updateTracers()
 
     local vp = cam.ViewportSize
     local active = {}
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if (S.ESP_Egg and isEgg(obj)) or (S.ESP_Guard and isGuard(obj)) then
-            local pos = getPos(obj)
-            if pos and (pos - myRoot.Position).Magnitude <= S.ESPMaxDist then
-                active[obj] = true
-                local entry = tracerLines[obj]
-                if not entry then
-                    local ok, line = pcall(Drawing.new, "Line")
-                    if ok and line then
-                        line.Thickness = 1.5
-                        line.Transparency = 0.85
-                        entry = {line = line}
-                        tracerLines[obj] = entry
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+            local role = getPlayerRole(p)
+            local show = (role == "Seeker" and S.ESP_Seeker) or (role == "Hider" and S.ESP_Hider) or (role == "Spectator" and S.ESP_Spectator)
+            if show then
+                local root = p.Character.HumanoidRootPart
+                local dist = (root.Position - myRoot.Position).Magnitude
+                if dist <= S.ESPMaxDist then
+                    active[p] = true
+                    local entry = tracerLines[p]
+                    if not entry then
+                        local ok, line = pcall(Drawing.new, "Line")
+                        if ok and line then
+                            line.Thickness = 1.5
+                            line.Transparency = 0.85
+                            entry = {line = line}
+                            tracerLines[p] = entry
+                        end
                     end
-                end
-                if entry and entry.line then
-                    entry.line.Color = isEgg(obj) and Color3.fromRGB(255,215,0) or Color3.fromRGB(255,80,80)
-                    local screenPos, onScreen = cam:WorldToViewportPoint(pos)
-                    if onScreen and screenPos.Z > 0 then
-                        entry.line.Visible = true
-                        entry.line.From = Vector2.new(vp.X * 0.5, vp.Y)
-                        entry.line.To = Vector2.new(screenPos.X, screenPos.Y)
-                    else
-                        entry.line.Visible = false
+                    if entry and entry.line then
+                        entry.line.Color = (role == "Seeker") and Color3.fromRGB(255,130,0) or Color3.fromRGB(80,255,140)
+                        local screenPos, onScreen = cam:WorldToViewportPoint(root.Position)
+                        if onScreen and screenPos.Z > 0 then
+                            entry.line.Visible = true
+                            entry.line.From = Vector2.new(vp.X * 0.5, vp.Y)
+                            entry.line.To = Vector2.new(screenPos.X, screenPos.Y)
+                        else
+                            entry.line.Visible = false
+                        end
                     end
                 end
             end
@@ -502,13 +429,10 @@ local function updateDangerAlert()
     local myRoot = hrp()
     if not myRoot then return end
     local nearDist = math.huge
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if isGuard(obj) then
-            local pos = getPos(obj)
-            if pos then
-                local d = (pos - myRoot.Position).Magnitude
-                if d < nearDist then nearDist = d end
-            end
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP and getPlayerRole(p) == "Seeker" and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+            local d = (p.Character.HumanoidRootPart.Position - myRoot.Position).Magnitude
+            if d < nearDist then nearDist = d end
         end
     end
     if nearDist <= S.AlertDist then
@@ -517,7 +441,7 @@ local function updateDangerAlert()
             f.BackgroundTransparency = math.clamp(pulse, 0.25, 0.85)
         end
         AlertLabel.Visible = true
-        AlertLabel.Text = string.format("[!] QUÁI GẦN: %dm", math.floor(nearDist))
+        AlertLabel.Text = string.format("[!] SEEKER GẦN: %dm", math.floor(nearDist))
     else
         AlertLabel.Visible = false
         for _, f in pairs(alertEdges) do f.BackgroundTransparency = 1 end
@@ -525,7 +449,7 @@ local function updateDangerAlert()
 end
 
 --==================================================
--- CHAR MODS & GUARD BYPASS
+-- CHAR MODS
 --==================================================
 local function refreshCharCache()
     table.clear(charParts)
@@ -553,7 +477,42 @@ local function applyCharMods()
             elseif data.col ~= nil and part.CanCollide ~= data.col then
                 part.CanCollide = data.col
             end
+
+            if S.Stealth then
+                if part.LocalTransparencyModifier ~= 1 then part.LocalTransparencyModifier = 1 end
+                if part.Transparency ~= 1 then part.Transparency = 1 end
+            else
+                if data.trans ~= nil and part.LocalTransparencyModifier ~= data.trans then
+                    part.LocalTransparencyModifier = data.trans
+                end
+                if data.rawTrans ~= nil and part.Transparency ~= data.rawTrans then
+                    part.Transparency = data.rawTrans
+                end
+            end
         end
+    end
+
+    for dec, orig in pairs(charDecals) do
+        if dec and dec.Parent then
+            local target = S.Stealth and 1 or orig
+            if dec.Transparency ~= target then dec.Transparency = target end
+        end
+    end
+
+    if S.Stealth then
+        for _, obj in ipairs(c:GetDescendants()) do
+            if (obj:IsA("BillboardGui") or obj:IsA("SurfaceGui")) and obj.Enabled then
+                obj.Enabled = false
+                stealthHiddenGuis[obj] = true
+            end
+        end
+    else
+        for obj in pairs(stealthHiddenGuis) do
+            if obj and obj.Parent then
+                pcall(function() obj.Enabled = true end)
+            end
+        end
+        table.clear(stealthHiddenGuis)
     end
 
     local h = hum()
@@ -568,22 +527,6 @@ local function applyCharMods()
     end
 end
 
-local function updateGuardBypass()
-    if not S.GuardBypass then return end
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if isGuard(obj) then
-            for _, d in ipairs(obj:GetDescendants()) do
-                if d:IsA("BasePart") then
-                    pcall(function()
-                        d.CanCollide = false
-                        d.CanTouch = false
-                    end)
-                end
-            end
-        end
-    end
-end
-
 track(RunService.Stepped:Connect(function()
     if unloaded or not S.Noclip then return end
     for part in pairs(charParts) do
@@ -592,6 +535,116 @@ track(RunService.Stepped:Connect(function()
         end
     end
 end))
+
+--==================================================
+-- AUTO PAINT & FREEZE (HIDER)
+--==================================================
+local function updateAutoPaint()
+    if not S.AutoPaint or unloaded then return end
+    local c = char()
+    if not c then return end
+    local root = hrp()
+    if not root then return end
+
+    local rayOrigin = root.Position
+    local rayDir = Vector3.new(0, -1, 0)
+    local rayParams = RaycastParams.new()
+    rayParams.FilterDescendantsInstances = {c}
+    rayParams.FilterType = Enum.RaycastFilterType.Exclude
+
+    local result = Workspace:Raycast(rayOrigin, rayDir * 20, rayParams)
+    if result and result.Instance then
+        local part = result.Instance
+        local color = part.Color
+        for _, p in ipairs(c:GetDescendants()) do
+            if p:IsA("BasePart") and p.Name ~= "HumanoidRootPart" then
+                pcall(function() p.Color = color end)
+            end
+        end
+    end
+end
+
+local function updateFreeze()
+    if not S.Freeze or unloaded then return end
+    local root = hrp()
+    if not root then return end
+    for _, p in ipairs(char():GetDescendants()) do
+        if p:IsA("BasePart") then
+            if not p.Anchored then p.Anchored = true end
+        end
+    end
+end
+
+--==================================================
+-- AIM LOCK & HITBOX EXPANDER (SEEKER)
+--==================================================
+local function getNearestHider()
+    local myRoot = hrp()
+    if not myRoot then return nil end
+    local cam = Workspace.CurrentCamera
+    if not cam then return nil end
+
+    local best, minScore = nil, math.huge
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP and getPlayerRole(p) == "Hider" and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+            local root = p.Character.HumanoidRootPart
+            local dist = (root.Position - myRoot.Position).Magnitude
+            if dist <= S.ESPMaxDist then
+                local screenPos, onScreen = cam:WorldToViewportPoint(root.Position)
+                if onScreen and screenPos.Z > 0 then
+                    local center = Vector2.new(cam.ViewportSize.X / 2, cam.ViewportSize.Y / 2)
+                    local screenDist = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+                    if screenDist <= S.AimFOV then
+                        if screenDist < minScore then
+                            minScore = screenDist
+                            best = p
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return best
+end
+
+local function updateAimLock()
+    if not S.AimLock or unloaded or panicMode then
+        aimTarget = nil
+        return
+    end
+    local target = getNearestHider()
+    if not target then
+        aimTarget = nil
+        return
+    end
+    aimTarget = target
+    local cam = Workspace.CurrentCamera
+    local root = hrp()
+    if not cam or not root then return end
+
+    local targetRoot = target.Character and target.Character:FindFirstChild("HumanoidRootPart")
+    if targetRoot then
+        local goal = CFrame.new(cam.CFrame.Position, targetRoot.Position)
+        cam.CFrame = cam.CFrame:Lerp(goal, math.clamp(S.AimSmoothness, 0.05, 1))
+    end
+end
+
+local function updateHitboxExpander()
+    if not S.HitboxExpander or unloaded then return end
+    local size = Vector3.new(S.HitboxSize, S.HitboxSize, S.HitboxSize)
+    for _, p in ipairs(Players:GetPlayers()) do
+        if p ~= LP and getPlayerRole(p) == "Hider" and p.Character then
+            local head = p.Character:FindFirstChild("Head")
+            if head and head:IsA("BasePart") then
+                pcall(function()
+                    head.Size = size
+                    head.Transparency = 0.5
+                    head.CanCollide = false
+                end)
+            end
+        end
+    end
+end
 
 --==================================================
 -- FLY
@@ -635,323 +688,6 @@ local function updateFly()
     flyBV.Velocity = vel
     if cam then flyBG.CFrame = cam.CFrame end
     h.PlatformStand = true
-end
-
---==================================================
--- TÌM TRỨNG GIÁ TRỊ CAO NHẤT & CHUỒNG CỦA BẠN
---==================================================
-local function scanAllEggs()
-    local list = {}
-    local seen = {}
-    local myRoot = hrp()
-    local myPos = myRoot and myRoot.Position
-
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if not seen[obj] and isEgg(obj) then
-            -- Bỏ qua trứng đã nằm trong nhân vật
-            local c = char()
-            if c and obj:IsDescendantOf(c) then continue end
-            local pos = getPos(obj)
-            if pos then
-                seen[obj] = true
-                local val = getEggValue(obj)
-                local dist = myPos and (pos - myPos).Magnitude or 0
-                table.insert(list, {obj = obj, pos = pos, value = val, dist = dist})
-            end
-        end
-    end
-
-    table.sort(list, function(a, b)
-        if S.PriorityHighValue then
-            if a.value ~= b.value then return a.value > b.value end
-            return a.dist < b.dist
-        else
-            return a.dist < b.dist
-        end
-    end)
-    return list
-end
-
--- Tìm chuồng của bạn: ưu tiên vị trí đã lưu, sau đó tìm theo Owner/Name
-local function findMyBase()
-    if savedBaseCFrame then
-        return savedBaseCFrame.Position
-    end
-
-    local best, bestScore = nil, -1
-    local myNameLow = LP.Name:lower()
-    local myDispLow = LP.DisplayName:lower()
-
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if isNest(obj) then
-            local pos = getPos(obj)
-            if pos then
-                local score = 0
-                local n = obj.Name:lower()
-                if n:find(myNameLow, 1, true) or n:find(myDispLow, 1, true) then score += 1000 end
-                if n:find("chuồng", 1, true) or n:find("nest", 1, true) or n:find("base", 1, true) or n:find("home", 1, true) then
-                    score += 50
-                end
-
-                -- Kiểm tra Attribute chủ sở hữu
-                local okA, attrs = pcall(function() return obj:GetAttributes() end)
-                if okA and type(attrs) == "table" then
-                    for k, v in pairs(attrs) do
-                        local kl = tostring(k):lower()
-                        if kl:find("owner") or kl:find("user") or kl:find("player") or kl:find("team") then
-                            if v == LP.UserId or v == LP.Name or v == LP.DisplayName then
-                                score += 2000
-                            end
-                        end
-                    end
-                end
-
-                -- Kiểm tra ObjectValue trỏ tới LP
-                for _, d in ipairs(obj:GetDescendants()) do
-                    if d:IsA("ObjectValue") and d.Value == LP then
-                        score += 2000
-                    elseif d:IsA("StringValue") and (d.Value == LP.Name or d.Value == LP.DisplayName) then
-                        score += 1500
-                    elseif d:IsA("TextLabel") and d.Text ~= "" then
-                        local tl = d.Text:lower()
-                        if tl:find(myNameLow, 1, true) or tl:find(myDispLow, 1, true) then
-                            score += 1000
-                        end
-                    end
-                end
-
-                if score > bestScore then
-                    bestScore = score
-                    best = pos
-                end
-            end
-        end
-    end
-
-    if best then return best end
-    return lastSafeCFrame and lastSafeCFrame.Position or nil
-end
-
---==================================================
--- TƯƠNG TÁC: BẤM "LẤY TRỘM" / "ĐẶT TRỨNG"
---==================================================
-local function triggerProximityAndClick(inst)
-    if not inst then return false end
-    local fired = false
-
-    local function tryOne(o)
-        if not o then return end
-        local p = o:FindFirstChildOfClass("ProximityPrompt")
-        if p then
-            local ok = pcall(function()
-                if type(fireproximityprompt) == "function" then
-                    fireproximityprompt(p)
-                else
-                    p.HoldDuration = 0
-                    p.MaxActivationDistance = 200
-                    p.RequiresLineOfSight = false
-                    p:InputHoldBegin()
-                    task.wait(0.05)
-                    p:InputHoldEnd()
-                end
-            end)
-            if ok then fired = true end
-        end
-        local cd = o:FindFirstChildOfClass("ClickDetector")
-        if cd then
-            local ok = pcall(function()
-                if type(fireclickdetector) == "function" then
-                    fireclickdetector(cd, 0)
-                end
-            end)
-            if ok then fired = true end
-        end
-    end
-
-    tryOne(inst)
-    if inst:IsA("Model") then
-        for _, d in ipairs(inst:GetDescendants()) do
-            if d:IsA("ProximityPrompt") or d:IsA("ClickDetector") then
-                tryOne(d.Parent)
-            end
-        end
-    end
-    return fired
-end
-
--- Bấm nút GUI theo từ khóa (Lấy trộm / Steal / Đặt / Nộp / Place / Deposit)
-local function clickGuiByKeywords(kws)
-    local count = 0
-    pcall(function()
-        for _, obj in ipairs(PG:GetDescendants()) do
-            if obj:IsA("TextButton") or obj:IsA("ImageButton") then
-                local txt = ""
-                if obj:IsA("TextButton") then txt = obj.Text:lower() end
-                for _, d in ipairs(obj:GetDescendants()) do
-                    if d:IsA("TextLabel") and d.Text ~= "" then
-                        txt = txt .. " " .. d.Text:lower()
-                    end
-                end
-                for _, kw in ipairs(kws) do
-                    if txt:find(kw, 1, true) or obj.Name:lower():find(kw, 1, true) then
-                        pcall(function()
-                            if type(firesignal) == "function" then
-                                firesignal(obj.MouseButton1Click)
-                                firesignal(obj.Activated)
-                            else
-                                obj:Click()
-                            end
-                        end)
-                        count += 1
-                        break
-                    end
-                end
-            end
-        end
-    end)
-    return count
-end
-
--- Bắn Remote liên quan đến đặt trứng / trộm trứng
-local function fireEggRemotes(stageKeywords)
-    local fired = 0
-    for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
-        if obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction") then
-            local low = obj.Name:lower()
-            for _, kw in ipairs(stageKeywords) do
-                if low:find(kw, 1, true) then
-                    if obj:IsA("RemoteEvent") then
-                        pcall(function() obj:FireServer() end)
-                    else
-                        pcall(function() obj:InvokeServer() end)
-                    end
-                    fired += 1
-                    break
-                end
-            end
-        end
-    end
-    return fired
-end
-
--- Kích hoạt Tool cầm tay (nếu có)
-local function activateCarryTools()
-    local c = char()
-    local containers = {c, LP:FindFirstChildOfClass("Backpack")}
-    for _, cont in ipairs(containers) do
-        if cont then
-            for _, obj in ipairs(cont:GetChildren()) do
-                if obj:IsA("Tool") then
-                    local n = obj.Name:lower()
-                    if n:find("egg") or n:find("trứng") or n:find("steal") or n:find("gậy") or n:find("stick") then
-                        pcall(function() obj:Activate() end)
-                    end
-                end
-            end
-        end
-    end
-end
-
--- Kiểm tra xem nhân vật đang cầm trứng hay không
-local function isCarryingEgg()
-    local c = char()
-    if not c then return false end
-    for _, d in ipairs(c:GetDescendants()) do
-        if (d:IsA("BasePart") or d:IsA("Model") or d:IsA("Tool")) then
-            if matchKW(d.Name, EGG_KW) then return true end
-        end
-    end
-    return false
-end
-
-local function stealSpecificEgg(eggInfo)
-    local root = hrp()
-    if not root or not eggInfo or not eggInfo.obj or not eggInfo.obj.Parent then
-        return false
-    end
-
-    local egg = eggInfo.obj
-    local pos = eggInfo.pos
-    if not pos then return false end
-
-    log(string.format("🎯 Nhắm trứng ★%d tại %dm", eggInfo.value, math.floor(eggInfo.dist or 0)))
-
-    -- 1. Tele sát trứng để hiện prompt
-    root.AssemblyLinearVelocity = Vector3.zero
-    root.CFrame = CFrame.new(pos + Vector3.new(0, 2.5, 0))
-    task.wait(0.18)
-
-    -- 2. Bấm lấy trộm
-    triggerProximityAndClick(egg)
-    clickGuiByKeywords({"lấy trộm", "lay trom", "steal", "nhặt", "nhặt trứng", "take"})
-    activateCarryTools()
-    fireEggRemotes({"steal", "pickup", "takeegg", "grab", "collectegg"})
-    task.wait(0.25)
-
-    -- Thử lại lần 2 nếu chưa cầm được
-    if not isCarryingEgg() and egg.Parent then
-        triggerProximityAndClick(egg)
-        clickGuiByKeywords({"lấy trộm", "steal", "nhặt"})
-        task.wait(0.2)
-    end
-
-    -- 3. Tìm chuồng của bạn và tele về
-    local basePos = findMyBase()
-    if not basePos then
-        log("Chưa xác định được chuồng! Hãy bấm 'Lưu Chuồng'")
-        return false
-    end
-
-    safeWait(S.StealSpeed)
-    root.AssemblyLinearVelocity = Vector3.zero
-    root.CFrame = CFrame.new(basePos + Vector3.new(0, 2.5, 0))
-    task.wait(0.2)
-
-    -- 4. Đặt / nộp trứng vào chuồng
-    triggerProximityAndClick(char()) -- prompt ngay dưới chân nhân vật
-    clickGuiByKeywords({"đặt", "dat", "nộp", "nop", "place", "deposit", "sell", "bán", "thu"})
-    fireEggRemotes({"place", "deposit", "drop", "nest", "sell", "store"})
-    activateCarryTools()
-
-    -- Đè nhân vật vào chuồng để kích hoạt Touched nếu game dùng va chạm
-    task.wait(0.12)
-    root.CFrame = CFrame.new(basePos)
-
-    log("✅ Đã mang trứng ★" .. tostring(eggInfo.value) .. " về chuồng và đặt")
-    return true
-end
-
-local function autoStealCycle()
-    if stealing or unloaded then return end
-    local root = hrp()
-    if not root then return end
-
-    stealing = true
-    task.spawn(function()
-        local ok, err = pcall(function()
-            local eggs = scanAllEggs()
-            if #eggs == 0 then
-                log("Không tìm thấy trứng nào")
-                return
-            end
-
-            local limit = math.max(1, tonumber(S.MaxPerCycle) or 3)
-            local done = 0
-            for i = 1, math.min(#eggs, limit) do
-                if unloaded or not eggs[i] or not eggs[i].obj.Parent then break end
-                if not S.AutoSteal and i > 1 then break end
-                local success = stealSpecificEgg(eggs[i])
-                if success then done += 1 end
-                safeWait(0.2)
-            end
-
-            log("Chu trình trộm hoàn tất: " .. done .. "/" .. math.min(#eggs, limit))
-        end)
-        if not ok then
-            log("Lỗi Auto Steal: " .. tostring(err))
-        end
-        stealing = false
-    end)
 end
 
 --==================================================
@@ -1030,7 +766,7 @@ local function toggleLowGFX(v)
 end
 
 --==================================================
--- TELEPORT HELPERS
+-- TELEPORT
 --==================================================
 local function findNearestPlayer()
     local root = hrp(); if not root then return nil end
@@ -1138,7 +874,7 @@ ToggleBar = Instance.new("TextButton", GUI)
 ToggleBar.Size = UDim2.fromOffset(150, 34)
 ToggleBar.Position = UDim2.new(0, 10, 0, 62)
 ToggleBar.BackgroundColor3 = C.White
-ToggleBar.Text = "☰ STEAL AN EGG v2"
+ToggleBar.Text = "☰ MEGA KAMEREON HUB"
 ToggleBar.TextColor3 = C.TextDark
 ToggleBar.Font = Enum.Font.GothamBold
 ToggleBar.TextSize = 11
@@ -1156,7 +892,7 @@ local function toggleMenu()
     lastToggle = os.clock()
     uiOpen = not uiOpen
     Window.Visible = uiOpen and not panicMode
-    ToggleBar.Text = uiOpen and "☰ STEAL AN EGG v2" or "☰ MỞ MENU"
+    ToggleBar.Text = uiOpen and "☰ MEGA KAMEREON HUB" or "☰ MỞ MENU"
     ToggleBar.BackgroundColor3 = uiOpen and C.White or C.TealLight
     ToggleBar.TextColor3 = uiOpen and C.TextDark or C.Teal
 end
@@ -1210,10 +946,10 @@ local Title = Instance.new("TextLabel", Top)
 Title.Size = UDim2.new(1, -65, 1, 0)
 Title.Position = UDim2.fromOffset(30, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "STEAL AN EGG • v2.0 (HIGH VALUE + PLACE)"
+Title.Text = "MEGA KAMEREON • v1.0"
 Title.TextColor3 = C.TextDark
 Title.Font = Enum.Font.GothamBold
-Title.TextSize = 10
+Title.TextSize = 11
 Title.TextXAlignment = Enum.TextXAlignment.Left
 Title.Active = false
 
@@ -1423,21 +1159,20 @@ local function renderTab(tab)
     end
 
     if tab == "ESP" then
-        groupTitle("HIỂN THỊ QUA TƯỜNG")
+        groupTitle("HIỂN THỊ NGƯỜI CHƠI")
         local g = grid()
-        toggle(g, "ESP Trứng", "ESP_Egg")
-        toggle(g, "ESP Chuồng / Tổ", "ESP_Nest")
-        toggle(g, "ESP Quái canh gác", "ESP_Guard")
+        toggle(g, "ESP Seeker (Đỏ cam)", "ESP_Seeker")
+        toggle(g, "ESP Hider (Xanh lá)", "ESP_Hider")
+        toggle(g, "ESP Spectator (Vàng)", "ESP_Spectator")
         toggle(g, "Khoảng cách [m]", "ESPDistance")
-        toggle(g, "Hiện giá trị ★", "ESPValue")
         toggle(g, "Tracer Line", "Tracer")
-        toggle(g, "Cảnh báo nguy hiểm", "DangerAlert")
-        choices("TẦM ESP (STUD)", {250, 400, 600, 900}, "ESPMaxDist")
+        toggle(g, "Cảnh báo Seeker gần", "DangerAlert")
+        choices("TẦM ESP (STUD)", {250, 400, 500, 800}, "ESPMaxDist")
 
         groupTitle("THAO TÁC")
         local g2 = grid()
         action(g2, "Tắt toàn bộ ESP", function()
-            S.ESP_Egg = false; S.ESP_Nest = false; S.ESP_Guard = false
+            S.ESP_Seeker = false; S.ESP_Hider = false; S.ESP_Spectator = false
             S.Tracer = false; S.DangerAlert = false
             clearESP(); clearTracers(); syncToggles()
             log("Đã tắt ESP")
@@ -1447,61 +1182,23 @@ local function renderTab(tab)
             log("Đã quét lại ESP")
         end, C.Teal)
 
-    elseif tab == "TỰ ĐỘNG" then
-        groupTitle("TRỘM TRỨNG GIÁ TRỊ CAO NHẤT")
-        local gAuto = grid()
-        toggle(gAuto, "Auto Steal (Tự động trộm)", "AutoSteal", function(v)
-            if v then log("Bật Auto Steal") else log("Tắt Auto Steal") end
+    elseif tab == "HIDER" then
+        groupTitle("NGỤY TRANG & ẨN MÌNH")
+        local g = grid()
+        toggle(g, "Auto Paint (Tự động sơn)", "AutoPaint", function(v)
+            if v then log("Bật Auto Paint") else log("Tắt Auto Paint") end
         end)
-        toggle(gAuto, "Ưu tiên trứng ★ cao nhất", "PriorityHighValue")
-        action(gAuto, "🚀 Trộm trứng ★ cao nhất ngay", function()
-            autoStealCycle()
-        end, C.Green)
-        action(gAuto, "📦 Về chuồng & đặt trứng", function()
-            local root = hrp()
-            local basePos = findMyBase()
-            if root and basePos then
-                root.AssemblyLinearVelocity = Vector3.zero
-                root.CFrame = CFrame.new(basePos + Vector3.new(0, 2.5, 0))
-                task.wait(0.15)
-                triggerProximityAndClick(char())
-                clickGuiByKeywords({"đặt", "dat", "nộp", "nop", "place", "deposit", "sell", "bán", "thu"})
-                fireEggRemotes({"place", "deposit", "drop", "nest", "sell", "store"})
-                log("Đã đặt trứng tại chuồng")
-            else
-                log("Chưa rõ chuồng — hãy bấm 'Lưu Chuồng'")
+        toggle(g, "Tàng hình (Stealth)", "Stealth", function() applyCharMods() end)
+        toggle(g, "Đóng băng (Freeze)", "Freeze", function(v)
+            if v then log("Đã đóng băng vị trí") else
+                for _, p in ipairs(char():GetDescendants()) do
+                    if p:IsA("BasePart") then p.Anchored = false end
+                end
+                log("Đã bỏ đóng băng")
             end
-        end, C.Teal)
-
-        choices("SỐ TRỨNG MỖI LƯỢT", {1, 3, 5}, "MaxPerCycle")
-        choices("TỐC ĐỘ TRỘM (giây)", {0.1, 0.25, 0.5}, "StealSpeed")
-
-        groupTitle("CHUỒNG CỦA BẠN")
-        local gBase = grid()
-        action(gBase, "🎯 Lưu Chuồng Hiện Tại", function()
-            local root = hrp()
-            if root then
-                savedBaseCFrame = root.CFrame
-                log("Đã lưu chuồng tại Y=" .. math.floor(root.Position.Y))
-            end
-        end, C.Purple)
-        action(gBase, "📍 Tele về chuồng đã lưu", function()
-            if savedBaseCFrame then
-                teleportTo(savedBaseCFrame.Position)
-            else
-                local p = findMyBase()
-                if p then teleportTo(p) else log("Chưa lưu chuồng") end
-            end
-        end, C.Green)
-
-        groupTitle("CHỐNG QUÁI")
-        local gGuard = grid()
-        toggle(gGuard, "Guard Bypass (Tắt hitbox quái)", "GuardBypass", function(v)
-            if v then updateGuardBypass(); log("Bật Guard Bypass") else log("Tắt Guard Bypass") end
         end)
 
-    elseif tab == "DI CHUYỂN" then
-        groupTitle("TỐC ĐỘ & NHẢY")
+        groupTitle("DI CHUYỂN")
         choices("TỐC ĐỘ CHẠY", {16, 28, 45, 70, 110}, "WalkSpeed")
         local g1 = grid()
         toggle(g1, "Bật WalkSpeed", "WalkEnabled")
@@ -1527,43 +1224,37 @@ local function renderTab(tab)
             if v then log("Fly ON") else clearFly(); log("Fly OFF") end
         end)
 
+    elseif tab == "SEEKER" then
+        groupTitle("HỖ TRỢ THỢ SĂN")
+        local g = grid()
+        toggle(g, "Aim Lock (Khóa mục tiêu)", "AimLock", function(v)
+            if v then log("Bật Aim Lock") else log("Tắt Aim Lock") end
+        end)
+        choices("TẦM FOV", {60, 120, 180, 260}, "AimFOV")
+        choices("ĐỘ MƯỢT AIM", {0.05, 0.15, 0.3, 0.6}, "AimSmoothness")
+
+        groupTitle("HITBOX EXPANDER")
+        local g2 = grid()
+        toggle(g2, "Mở rộng Hitbox Hider", "HitboxExpander")
+        choices("KÍCH THƯỚC", {10, 15, 22, 30}, "HitboxSize")
+
         groupTitle("TELEPORT")
-        local gTp = grid()
-        action(gTp, "⚡ Tới trứng ★ cao nhất", function()
-            local eggs = scanAllEggs()
-            if #eggs > 0 then
-                teleportTo(eggs[1].pos)
-                log("Tele tới trứng ★" .. tostring(eggs[1].value))
+        local g3 = grid()
+        action(g3, "⚡ Tới Hider gần nhất", function()
+            local p = findNearestPlayer()
+            if p and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                teleportTo(p.Character.HumanoidRootPart.Position)
             else
-                log("Không tìm thấy trứng")
+                log("Không tìm thấy Hider")
             end
         end, C.Gold)
-        action(gTp, "🏠 Về chuồng của bạn", function()
-            local basePos = findMyBase()
-            if basePos then teleportTo(basePos) else log("Không tìm thấy chuồng") end
-        end, C.Green)
-        action(gTp, "👤 Tới người chơi gần nhất", function()
+        action(g3, "👤 Tới người chơi gần nhất", function()
             local p = findNearestPlayer()
             if p and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
                 teleportTo(p.Character.HumanoidRootPart.Position)
             else
                 log("Không tìm thấy người chơi")
             end
-        end)
-
-        groupTitle("VỊ TRÍ AN TOÀN")
-        local gSafe = grid()
-        action(gSafe, "Lưu vị trí", function()
-            local root = hrp()
-            if root then lastSafeCFrame = root.CFrame; log("Đã lưu vị trí") end
-        end)
-        action(gSafe, "Quay lại vị trí", function()
-            local root = hrp()
-            if root and lastSafeCFrame then
-                root.AssemblyLinearVelocity = Vector3.zero
-                root.CFrame = lastSafeCFrame + Vector3.new(0, 3, 0)
-                log("Đã quay về vị trí lưu")
-            else log("Chưa có vị trí lưu") end
         end)
 
     elseif tab == "BẢO VỆ" then
@@ -1595,7 +1286,7 @@ local function renderTab(tab)
         groupTitle("GỠ HUB")
         local g2 = grid()
         action(g2, "Gỡ Hub sạch", function()
-            if type(_G.SE_Unload) == "function" then _G.SE_Unload() end
+            if type(_G.MK_Unload) == "function" then _G.MK_Unload() end
         end, C.Red)
 
         groupTitle("NHẬT KÝ HOẠT ĐỘNG")
@@ -1614,7 +1305,7 @@ local function renderTab(tab)
     end
 end
 
-local tabs = {"ESP", "TỰ ĐỘNG", "DI CHUYỂN", "BẢO VỆ"}
+local tabs = {"ESP", "HIDER", "SEEKER", "BẢO VỆ"}
 for i, name in ipairs(tabs) do
     local b = Instance.new("TextButton", Sidebar)
     b.Size = UDim2.new(1, 0, 0, 25)
@@ -1643,29 +1334,25 @@ local function quickButton(text, cb)
     b.MouseButton1Click:Connect(cb)
 end
 
-quickButton("🚀 TRỘM★", autoStealCycle)
-quickButton("🏠 CHUỒNG", function()
-    local root = hrp()
-    local basePos = findMyBase()
-    if root and basePos then
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.CFrame = CFrame.new(basePos + Vector3.new(0, 2.5, 0))
-        task.wait(0.15)
-        clickGuiByKeywords({"đặt", "nộp", "place", "deposit", "sell", "bán", "thu"})
-        fireEggRemotes({"place", "deposit", "drop", "nest", "sell", "store"})
-    end
-end)
-quickButton("🎯 LƯU TỔ", function()
-    local root = hrp()
-    if root then
-        savedBaseCFrame = root.CFrame
-        log("Đã lưu chuồng tại Y=" .. math.floor(root.Position.Y))
+quickButton("⚡ TELE", function()
+    local p = findNearestPlayer()
+    if p and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+        teleportTo(p.Character.HumanoidRootPart.Position)
     end
 end)
 quickButton("🧹 ESP", function()
-    S.ESP_Egg = false; S.ESP_Nest = false; S.ESP_Guard = false
+    S.ESP_Seeker = false; S.ESP_Hider = false; S.ESP_Spectator = false
     S.Tracer = false; S.DangerAlert = false
     clearESP(); clearTracers(); syncToggles()
+end)
+quickButton("🛡 FIX", function()
+    S.Noclip = false; S.Freeze = false
+    for part in pairs(charParts) do
+        if part and part.Parent then part.CanCollide = true; part.Anchored = false end
+    end
+    local h = hum()
+    if h then h.WalkSpeed = 16; h.PlatformStand = false end
+    syncToggles()
 end)
 quickButton("☀ SÁNG", function()
     setFullbright(not S.Fullbright)
@@ -1785,7 +1472,7 @@ end
 local function unloadHub()
     if unloaded then return end
     unloaded = true
-    S.ESP_Egg = false; S.ESP_Nest = false; S.ESP_Guard = false
+    S.ESP_Seeker = false; S.ESP_Hider = false; S.ESP_Spectator = false
     S.Tracer = false; S.DangerAlert = false
     clearESP(); clearTracers(); clearFly()
     if S.Fullbright then setFullbright(false) end
@@ -1794,10 +1481,10 @@ local function unloadHub()
     table.clear(connections)
     if GUI then pcall(function() GUI:Destroy() end) end
     if AlertUI then pcall(function() AlertUI:Destroy() end) end
-    _G.SE_Unload = nil
-    print("[Steal An Egg Hub v2.0] Đã gỡ Hub sạch.")
+    _G.MK_Unload = nil
+    print("[Mega Kamereon Hub v1.0] Đã gỡ Hub sạch.")
 end
-_G.SE_Unload = unloadHub
+_G.MK_Unload = unloadHub
 
 pcall(function()
     track(LP.Idled:Connect(function()
@@ -1832,6 +1519,8 @@ track(RunService.RenderStepped:Connect(function()
     if unloaded then return end
     updateTracers()
     updateFly()
+    updateAimLock()
+    updateHitboxExpander()
 end))
 
 local lastLogic, lastHud = 0, 0
@@ -1853,6 +1542,8 @@ track(RunService.Heartbeat:Connect(function()
         applyCharMods()
         updateESP()
         updateDangerAlert()
+        updateAutoPaint()
+        updateFreeze()
 
         local root = hrp()
         local h = hum()
@@ -1871,17 +1562,14 @@ track(RunService.Heartbeat:Connect(function()
         end
     end
 
-    if S.AutoSteal and not stealing and now - lastAutoSteal >= 1.2 then
-        lastAutoSteal = now
-        autoStealCycle()
-    end
-
     if now - lastHud >= 1 then
         lastHud = now
         local h = hum()
         local root = hrp()
+        local role = getPlayerRole(LP)
         local hud = string.format(
-            "HP: %d | Speed: %d\nY: %d",
+            "Vai trò: %s | HP: %d\nSpeed: %d | Y: %d",
+            role,
             h and math.floor(h.Health) or 0,
             h and math.floor(h.WalkSpeed) or 0,
             root and math.floor(root.Position.Y) or 0
@@ -1906,15 +1594,15 @@ local okInit, errInit = pcall(function()
     renderTab("ESP")
     Window.Visible = true
     ToggleBar.Visible = true
-    ToggleBar.Text = "☰ STEAL AN EGG v2"
+    ToggleBar.Text = "☰ MEGA KAMEREON HUB"
     uiOpen = true
 end)
 
 if okInit then
-    log("v2.0 sẵn sàng — trứng ★ cao nhất + bấm lấy trộm + đặt ở chuồng")
-    print("[Steal An Egg Hub v2.0] Đã tải thành công!")
+    log("v1.0 sẵn sàng — ESP vai trò, Auto Paint, Aim Lock, Hitbox")
+    print("[Mega Kamereon Hub v1.0] Đã tải thành công! Bấm '☰ MEGA KAMEREON HUB' để mở menu.")
 else
-    warn("[Steal An Egg Hub v2.0] Lỗi khởi tạo: " .. tostring(errInit))
+    warn("[Mega Kamereon Hub v1.0] Lỗi khởi tạo: " .. tostring(errInit))
 end
 
 task.delay(1.2, function()
