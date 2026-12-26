@@ -1,7 +1,7 @@
 --[[
-    MOUSE HIDE & SEEK HUB v1.4 FULL SAFE
-    Delta Executor (Mobile + PC) | Tiếng Việt
-    Fix: pcall gethui + protect_gui + fallback PlayerGui + Notification
+    BACKROOMS ARCADE HUB v1.0
+    Tương thích: Delta Executor (Mobile + PC) | Tiếng Việt
+    Tối ưu: ESP Quái vật & Vật phẩm | Auto Escape | Teleport | Anti-Ban
 ]]
 
 local Players = game:GetService("Players")
@@ -12,69 +12,23 @@ local Workspace = game:GetService("Workspace")
 local Lighting = game:GetService("Lighting")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local CollectionService = game:GetService("CollectionService")
-local StarterGui = game:GetService("StarterGui")
+local HttpService = game:GetService("HttpService")
 
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
-local GUI_NAME = "MouseHideSeekGui"
-local ALERT_NAME = "MHS_Alert"
-
--- Thông báo trong game để chắc chắn biết script đã chạy
-pcall(function()
-    StarterGui:SetCore("SendNotification", {
-        Title = "Mouse Hide & Seek",
-        Text = "Đang tải Hub v1.4...",
-        Duration = 4
-    })
-end)
+local GUI_NAME = "BackroomsArcadeGui"
+local ALERT_NAME = "BRA_Alert"
+local CONFIG_FILE = "bra_hub_v1_config.json"
 
 -- Gỡ bản cũ
 pcall(function()
-    if type(_G.MHS_Unload) == "function" then _G.MHS_Unload() end
+    if type(_G.BRA_Unload) == "function" then _G.BRA_Unload() end
 end)
 pcall(function()
-    for _, cont in ipairs({PG, game:GetService("CoreGui")}) do
-        local a = cont:FindFirstChild(GUI_NAME); if a then a:Destroy() end
-        local b = cont:FindFirstChild(ALERT_NAME); if b then b:Destroy() end
-    end
+    local a = PG:FindFirstChild(GUI_NAME); if a then a:Destroy() end
+    local b = PG:FindFirstChild(ALERT_NAME); if b then b:Destroy() end
 end)
-
---==================================================
--- LẤY PARENT AN TOÀN CHO GUI (CORE/PLAYERGUI + PROTECT)
---==================================================
-local CORE_PARENT = nil
-pcall(function()
-    if type(gethui) == "function" then
-        local h = gethui()
-        if typeof(h) == "Instance" then CORE_PARENT = h end
-    end
-end)
-pcall(function()
-    if not CORE_PARENT then
-        local cg = game:GetService("CoreGui")
-        if typeof(cg) == "Instance" then CORE_PARENT = cg end
-    end
-end)
-
-local function protectGui(g)
-    pcall(function() if syn and syn.protect_gui then syn.protect_gui(g) end end)
-    pcall(function() if protect_gui then protect_gui(g) end end)
-    pcall(function() if protectgui then protectgui(g) end end)
-end
-
-local function attachGui(g)
-    if not g then return false end
-    protectGui(g)
-    if CORE_PARENT then
-        local ok = pcall(function() g.Parent = CORE_PARENT end)
-        if ok and g.Parent then return true end
-    end
-    local ok2 = pcall(function() g.Parent = PG end)
-    if ok2 and g.Parent then return true end
-    pcall(function() g.Parent = PG end)
-    return g.Parent ~= nil
-end
 
 local C = {
     Bg        = Color3.fromRGB(244,246,249),
@@ -87,28 +41,28 @@ local C = {
     TextGray  = Color3.fromRGB(105,115,130),
     Red       = Color3.fromRGB(225,70,70),
     Green     = Color3.fromRGB(40,180,99),
+    Gold      = Color3.fromRGB(245,180,40),
     Orange    = Color3.fromRGB(255,130,0)
 }
 
 local S = {
-    ESP = false, ESPDistance = true, ESPRole = true,
-    ESPCatOnly = false, Tracer = false, ESPMaxDist = 500,
-    CatAlert = true, AlertDist = 18,
+    -- ESP
+    ESP_Monster = false, ESP_Item = false, ESP_Player = false,
+    ESPDistance = true, ESPMaxDist = 500,
+    Tracer = false, DangerAlert = true, AlertDist = 30,
 
+    -- Character
     WalkEnabled = false, WalkSpeed = 32,
     JumpEnabled = false, JumpPower = 85,
     InfiniteJump = false, Noclip = false,
     StealthInvisible = false, BurstActive = false,
-    Fly = false, FlySpeed = 45,
-    AutoEscape = false, EscapeDist = 12,
+    AutoEscape = false, EscapeDist = 15,
 
-    HitboxExpander = false, HitboxSize = 15, AutoTag = false,
-    AutoRescue = false,
-
-    AntiAFK = true, AntiVoid = true, VoidY = -60,
+    -- Utility
+    AntiAFK = true, AntiVoid = true,
+    Fullbright = false, LowGFX = false,
     AntiKick = true, AntiRemoteBan = true, AntiDisconnect = true, SafeTeleport = true,
     BlockedCount = 0,
-    Fullbright = false, LowGFX = false,
 
     Logs = {},
     OrigLight = {
@@ -119,25 +73,26 @@ local S = {
     }
 }
 
+local SAVE_KEYS = {
+    "ESP_Monster","ESP_Item","ESP_Player","ESPDistance","ESPMaxDist","Tracer",
+    "DangerAlert","AlertDist","WalkEnabled","WalkSpeed","JumpEnabled","JumpPower",
+    "InfiniteJump","Noclip","StealthInvisible","AutoEscape","EscapeDist",
+    "AntiAFK","AntiVoid","Fullbright","LowGFX","AntiKick","AntiRemoteBan",
+    "AntiDisconnect","SafeTeleport"
+}
+
 local connections = {}
 local function track(conn) table.insert(connections, conn); return conn end
 
 local espCache = {}
 local tracerLines = {}
-local roleCache = {}
 local charParts = {}
 local charDecals = {}
 local stealthHiddenGuis = {}
 local lastSafeCFrame = nil
-local hitboxPart = nil
-local flyBV, flyBG = nil, nil
 local burstEnd = 0
-local lastAutoTag = 0
 local lastEscapeCheck = 0
 local lastSafeCheck = 0
-local lastRoleScan = 0
-local lastAutoRescue = 0
-local rescuingAll = false
 local lowGfxOriginals = {}
 local lowGfxRunning = false
 local fullbrightOriginal = nil
@@ -167,155 +122,74 @@ local function safeWait()
 end
 
 --==================================================
--- ROLE DETECTION
+-- CONFIG
 --==================================================
-local CAT_KW   = {"cat","mèo","meo","hunter","chaser","killer"}
-local MOUSE_KW = {"mouse","chuột","chuot","hider"}
-local EXACT_SHORT = {cat=true, rat=true, meo=true, mèo=true}
+local function saveConfig()
+    if type(writefile) ~= "function" then log("Không hỗ trợ writefile"); return end
+    local data = {}
+    for _, k in ipairs(SAVE_KEYS) do data[k] = S[k] end
+    local ok, encoded = pcall(function() return HttpService:JSONEncode(data) end)
+    if ok then
+        local wOk = pcall(writefile, CONFIG_FILE, encoded)
+        log(wOk and "Đã lưu Config" or "Lỗi ghi Config")
+    end
+end
+
+local function loadConfig()
+    if type(isfile) ~= "function" or type(readfile) ~= "function" then return false end
+    local okE, exists = pcall(isfile, CONFIG_FILE)
+    if not okE or not exists then return false end
+    local okR, raw = pcall(readfile, CONFIG_FILE)
+    if not okR or type(raw) ~= "string" then return false end
+    local okD, data = pcall(function() return HttpService:JSONDecode(raw) end)
+    if not okD or type(data) ~= "table" then return false end
+    for _, k in ipairs(SAVE_KEYS) do
+        if data[k] ~= nil then S[k] = data[k] end
+    end
+    return true
+end
+
+--==================================================
+-- PHÂN LOẠI QUÁI VẬT & VẬT PHẨM
+--==================================================
+local MONSTER_KW = {"monster","entity","nextbot","animatronic","creature","beast","killer","chaser","quái","backrooms"}
+local ITEM_KW = {"key","card","fuse","gas","medkit","battery","item","pickup","coin","crate","box","vật phẩm","chìa"}
 
 local function matchKW(text, kws)
     if type(text) ~= "string" then return false end
-    local low = text:lower():gsub("^%s+",""):gsub("%s+$","")
+    local low = text:lower()
     for _, kw in ipairs(kws) do
-        if low == kw then return true end
-        if not EXACT_SHORT[kw] and #kw >= 4 and low:find(kw, 1, true) then
-            return true
-        end
+        if low == kw or low:find(kw, 1, true) then return true end
     end
     return false
 end
 
-local function inspectRole(inst, kws)
-    if not inst then return false end
-    local okA, attrs = pcall(function() return inst:GetAttributes() end)
-    if okA and type(attrs) == "table" then
-        for k, v in pairs(attrs) do
-            if type(k) == "string" and matchKW(k, kws) then
-                if v == true or (type(v) == "string" and matchKW(v, kws)) then return true end
-            end
-            if type(v) == "string" and matchKW(v, kws) then
-                local kl = tostring(k):lower()
-                if kl:find("role") or kl:find("team") or kl:find("class") or kl:find("type") then
-                    return true
-                end
-            end
-        end
-    end
-    local okT, hasTag = pcall(function()
-        for _, tag in ipairs(CollectionService:GetTags(inst)) do
-            if matchKW(tag, kws) then return true end
-        end
-        return false
-    end)
-    if okT and hasTag then return true end
-
-    for _, v in ipairs(inst:GetChildren()) do
-        if v:IsA("BoolValue") and matchKW(v.Name, kws) and v.Value == true then return true end
-        if v:IsA("StringValue") and matchKW(v.Name, kws) and matchKW(v.Value, kws) then return true end
-        if v:IsA("ObjectValue") and matchKW(v.Name, kws) and v.Value ~= nil then return true end
+local function isMonster(obj)
+    if obj:IsA("Model") then
+        if Players:GetPlayerFromCharacter(obj) then return false end
+        return matchKW(obj.Name, MONSTER_KW)
     end
     return false
 end
 
-local function getGlobalRoleTarget(kws)
-    local found = nil
-    pcall(function()
-        for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
-            if found then break end
-            if obj:IsA("ObjectValue") and matchKW(obj.Name, kws) and obj.Value then
-                local val = obj.Value
-                if val:IsA("Player") then found = val.Name
-                elseif val:IsA("Model") then
-                    local pl = Players:GetPlayerFromCharacter(val)
-                    if pl then found = pl.Name end
-                end
-            elseif obj:IsA("StringValue") and matchKW(obj.Name, kws) and obj.Value ~= "" then
-                found = obj.Value
-            end
-        end
-    end)
-    return found
-end
-
-local function computeRole(p, kws, globalName)
-    if not p then return false end
-    if inspectRole(p, kws) then return true end
-    if p.Team and matchKW(p.Team.Name, kws) then return true end
-
-    local c = p.Character
-    if c then
-        if inspectRole(c, kws) then return true end
-        for _, cont in ipairs({c, p:FindFirstChildOfClass("Backpack")}) do
-            if cont then
-                for _, obj in ipairs(cont:GetChildren()) do
-                    if obj:IsA("Tool") then
-                        if matchKW(obj.Name, kws) or matchKW(obj.ToolTip, kws) or inspectRole(obj, kws) then
-                            return true
-                        end
-                    elseif (obj:IsA("Accessory") or obj:IsA("Shirt") or obj:IsA("Pants")) and matchKW(obj.Name, kws) then
-                        return true
-                    end
-                end
-            end
-        end
-        local head = c:FindFirstChild("Head") or c:FindFirstChild("HumanoidRootPart")
-        if head then
-            for _, d in ipairs(head:GetDescendants()) do
-                if d:IsA("TextLabel") and d.Visible and d.Text ~= "" and matchKW(d.Text, kws) then
-                    return true
-                end
-            end
-        end
-    end
-
-    if globalName and (p.Name == globalName or p.DisplayName == globalName) then
-        return true
+local function isItem(obj)
+    if obj:IsA("BasePart") and obj.Transparency < 1 then
+        return matchKW(obj.Name, ITEM_KW)
     end
     return false
 end
 
-local function refreshRoleCache(force)
-    local now = os.clock()
-    if not force and now - lastRoleScan < 1.0 then return end
-    lastRoleScan = now
-
-    local catGlobal = getGlobalRoleTarget(CAT_KW)
-    local mouseGlobal = getGlobalRoleTarget(MOUSE_KW)
-
-    for _, p in ipairs(Players:GetPlayers()) do
-        local okC, isC = pcall(computeRole, p, CAT_KW, catGlobal)
-        local okM, isM = pcall(computeRole, p, MOUSE_KW, mouseGlobal)
-        roleCache[p] = {
-            cat = okC and isC or false,
-            mouse = okM and isM or false
-        }
+local function getPos(ad)
+    if ad:IsA("BasePart") then return ad.Position end
+    if ad:IsA("Model") then
+        local r = ad:FindFirstChild("HumanoidRootPart") or ad:FindFirstChildWhichIsA("BasePart")
+        return r and r.Position
     end
-end
-
-local function isCat(p)
-    if not p or p == LP then return false end
-    local r = roleCache[p]
-    if r then return r.cat end
-    refreshRoleCache(true)
-    return roleCache[p] and roleCache[p].cat or false
-end
-
-local function isMouse(p)
-    if not p or p == LP then return false end
-    local r = roleCache[p]
-    if r then return r.mouse end
-    refreshRoleCache(true)
-    return roleCache[p] and roleCache[p].mouse or false
-end
-
-local function isLocalCat()
-    refreshRoleCache(false)
-    local r = roleCache[LP]
-    return r and r.cat or false
+    return nil
 end
 
 --==================================================
--- ESP & TRACER
+-- ESP
 --==================================================
 local function removeESP(key)
     local e = espCache[key]
@@ -330,21 +204,44 @@ local function clearESP()
     for k in pairs(espCache) do removeESP(k) end
 end
 
-local hasDrawing = (Drawing ~= nil and type(Drawing.new) == "function")
+local function addESP(ad, tag, color)
+    if not ad or not ad.Parent or espCache[ad] then return end
+    local hl = Instance.new("Highlight")
+    hl.Adornee = ad
+    hl.FillColor = color
+    hl.OutlineColor = Color3.new(1,1,1)
+    hl.FillTransparency = 0.55
+    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    hl.Parent = ad
 
-local function clearTracers()
-    for k, obj in pairs(tracerLines) do
-        if obj.line then pcall(function() obj.line:Remove() end) end
-        tracerLines[k] = nil
-    end
+    local bb = Instance.new("BillboardGui")
+    bb.Adornee = ad
+    bb.Size = UDim2.fromOffset(160, 24)
+    bb.StudsOffset = Vector3.new(0, 3, 0)
+    bb.AlwaysOnTop = true
+    bb.MaxDistance = S.ESPMaxDist
+    bb.Parent = ad
+
+    local lbl = Instance.new("TextLabel")
+    lbl.Size = UDim2.fromScale(1,1)
+    lbl.BackgroundTransparency = 1
+    lbl.Font = Enum.Font.GothamBold
+    lbl.TextSize = 11
+    lbl.TextStrokeTransparency = 0.2
+    lbl.TextStrokeColor3 = Color3.new(0,0,0)
+    lbl.TextColor3 = color
+    lbl.Text = tag
+    lbl.Parent = bb
+
+    espCache[ad] = {Highlight = hl, Billboard = bb, Label = lbl, Tag = tag, Color = color}
 end
 
 local function updateESP()
-    for k, e in pairs(espCache) do
-        if not e.Character or not e.Character.Parent then removeESP(k) end
+    for ad in pairs(espCache) do
+        if not ad or not ad.Parent then removeESP(ad) end
     end
 
-    if not S.ESP or panicMode or unloaded then
+    if not S.ESP_Monster and not S.ESP_Item and not S.ESP_Player then
         if next(espCache) then clearESP() end
         return
     end
@@ -353,69 +250,46 @@ local function updateESP()
     if not myRoot then return end
     local myPos = myRoot.Position
 
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LP then
-            local c = p.Character
-            local root = c and c:FindFirstChild("HumanoidRootPart")
-            local h = c and c:FindFirstChildOfClass("Humanoid")
-            if root and h and h.Health > 0 then
-                local dist = (root.Position - myPos).Magnitude
-                local cat = isCat(p)
-                local mouse = isMouse(p)
-                local show = dist <= S.ESPMaxDist and (cat or (mouse and not S.ESPCatOnly))
+    -- Quét Quái vật & Vật phẩm
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if S.ESP_Monster and isMonster(obj) then
+            addESP(obj, "[QUÁI]", C.Red)
+        elseif S.ESP_Item and isItem(obj) then
+            addESP(obj, "[VẬT PHẨM]", C.Gold)
+        end
+    end
 
-                if show then
-                    local color = cat and C.Orange or C.Green
-                    local tag = cat and "[MÈO]" or "[CHUỘT]"
-                    local text = S.ESPRole and (tag .. " " .. p.DisplayName) or p.DisplayName
-                    if S.ESPDistance then
-                        text = text .. " [" .. math.floor(dist) .. "m]"
-                    end
-
-                    local e = espCache[p]
-                    if not e or e.Character ~= c then
-                        removeESP(p)
-                        local hl = Instance.new("Highlight")
-                        hl.Adornee = c
-                        hl.FillColor = color
-                        hl.OutlineColor = Color3.new(1,1,1)
-                        hl.FillTransparency = 0.55
-                        hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-                        hl.Parent = c
-
-                        local bb = Instance.new("BillboardGui")
-                        bb.Adornee = root
-                        bb.Size = UDim2.fromOffset(160, 24)
-                        bb.StudsOffset = Vector3.new(0, 3.2, 0)
-                        bb.AlwaysOnTop = true
-                        bb.MaxDistance = S.ESPMaxDist
-                        bb.Parent = c
-
-                        local lbl = Instance.new("TextLabel")
-                        lbl.Size = UDim2.fromScale(1,1)
-                        lbl.BackgroundTransparency = 1
-                        lbl.Font = Enum.Font.GothamBold
-                        lbl.TextSize = 11
-                        lbl.TextStrokeTransparency = 0.2
-                        lbl.TextStrokeColor3 = Color3.new(0,0,0)
-                        lbl.TextColor3 = color
-                        lbl.Parent = bb
-
-                        e = {Highlight = hl, Billboard = bb, Label = lbl, Character = c}
-                        espCache[p] = e
-                    else
-                        e.Highlight.FillColor = color
-                        e.Label.TextColor3 = color
-                        e.Billboard.MaxDistance = S.ESPMaxDist
-                    end
-                    e.Label.Text = text
-                else
-                    removeESP(p)
-                end
-            else
-                removeESP(p)
+    -- Quét Người chơi khác
+    if S.ESP_Player then
+        for _, p in ipairs(Players:GetPlayers()) do
+            if p ~= LP and p.Character then
+                addESP(p.Character, "[NGƯỜI CHƠI] " .. p.DisplayName, C.Green)
             end
         end
+    end
+
+    -- Cập nhật khoảng cách
+    for ad, e in pairs(espCache) do
+        local pos = getPos(ad)
+        if pos then
+            local dist = (pos - myPos).Magnitude
+            if S.ESPDistance then
+                e.Label.Text = e.Tag .. " [" .. math.floor(dist) .. "m]"
+            else
+                e.Label.Text = e.Tag
+            end
+        end
+    end
+end
+
+--==================================================
+-- TRACER
+--==================================================
+local hasDrawing = (Drawing ~= nil and type(Drawing.new) == "function")
+local function clearTracers()
+    for k, obj in pairs(tracerLines) do
+        if obj.line then pcall(function() obj.line:Remove() end) end
+        tracerLines[k] = nil
     end
 end
 
@@ -431,58 +305,53 @@ local function updateTracers()
 
     local vp = cam.ViewportSize
     local active = {}
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LP and p.Character then
-            local root = p.Character:FindFirstChild("HumanoidRootPart")
-            if root then
-                local dist = (root.Position - myRoot.Position).Magnitude
-                local cat = isCat(p)
-                local mouse = isMouse(p)
-                if dist <= S.ESPMaxDist and (cat or (mouse and not S.ESPCatOnly)) then
-                    active[p] = true
-                    local entry = tracerLines[p]
-                    if not entry then
-                        local ok, line = pcall(Drawing.new, "Line")
-                        if ok and line then
-                            line.Thickness = 1.5
-                            line.Transparency = 0.85
-                            entry = {line = line}
-                            tracerLines[p] = entry
-                        end
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if S.ESP_Monster and isMonster(obj) then
+            local pos = getPos(obj)
+            if pos and (pos - myRoot.Position).Magnitude <= S.ESPMaxDist then
+                active[obj] = true
+                local entry = tracerLines[obj]
+                if not entry then
+                    local ok, line = pcall(Drawing.new, "Line")
+                    if ok and line then
+                        line.Thickness = 1.5
+                        line.Transparency = 0.85
+                        line.Color = Color3.fromRGB(255,80,80)
+                        entry = {line = line}
+                        tracerLines[obj] = entry
                     end
-                    if entry and entry.line then
-                        entry.line.Color = cat and Color3.fromRGB(255,130,0) or Color3.fromRGB(80,255,140)
-                        local pos, onScreen = cam:WorldToViewportPoint(root.Position)
-                        if onScreen and pos.Z > 0 then
-                            entry.line.Visible = true
-                            entry.line.From = Vector2.new(vp.X * 0.5, vp.Y)
-                            entry.line.To = Vector2.new(pos.X, pos.Y)
-                        else
-                            entry.line.Visible = false
-                        end
+                end
+                if entry and entry.line then
+                    local screenPos, onScreen = cam:WorldToViewportPoint(pos)
+                    if onScreen and screenPos.Z > 0 then
+                        entry.line.Visible = true
+                        entry.line.From = Vector2.new(vp.X * 0.5, vp.Y)
+                        entry.line.To = Vector2.new(screenPos.X, screenPos.Y)
+                    else
+                        entry.line.Visible = false
                     end
                 end
             end
         end
     end
-    for p, entry in pairs(tracerLines) do
-        if not active[p] then
+    for k, entry in pairs(tracerLines) do
+        if not active[k] then
             if entry.line then pcall(function() entry.line:Remove() end) end
-            tracerLines[p] = nil
+            tracerLines[k] = nil
         end
     end
 end
 
 --==================================================
--- CẢNH BÁO MÈO
+-- CẢNH BÁO NGUY HIỂM
 --==================================================
 AlertUI = Instance.new("ScreenGui")
 AlertUI.Name = ALERT_NAME
 AlertUI.ResetOnSpawn = false
 AlertUI.IgnoreGuiInset = true
-AlertUI.DisplayOrder = 999998
+AlertUI.DisplayOrder = 9998
 AlertUI.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-attachGui(AlertUI)
+AlertUI.Parent = PG
 
 alertEdges = {}
 for _, side in ipairs({"Top","Bottom","Left","Right"}) do
@@ -512,21 +381,21 @@ AlertLabel.ZIndex = 10
 AlertLabel.Parent = AlertUI
 Instance.new("UICorner", AlertLabel).CornerRadius = UDim.new(0, 8)
 
-local function updateCatAlert()
-    if not S.CatAlert or panicMode or unloaded or isLocalCat() then
+local function updateDangerAlert()
+    if not S.DangerAlert or panicMode or unloaded then
         AlertLabel.Visible = false
         for _, f in pairs(alertEdges) do f.BackgroundTransparency = 1 end
         return
     end
     local myRoot = hrp()
     if not myRoot then return end
-    local nearDist, nearName = math.huge, ""
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LP and isCat(p) and p.Character then
-            local root = p.Character:FindFirstChild("HumanoidRootPart")
-            if root then
-                local d = (root.Position - myRoot.Position).Magnitude
-                if d < nearDist then nearDist = d; nearName = p.DisplayName end
+    local nearDist = math.huge
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if isMonster(obj) then
+            local pos = getPos(obj)
+            if pos then
+                local d = (pos - myRoot.Position).Magnitude
+                if d < nearDist then nearDist = d end
             end
         end
     end
@@ -536,7 +405,7 @@ local function updateCatAlert()
             f.BackgroundTransparency = math.clamp(pulse, 0.25, 0.85)
         end
         AlertLabel.Visible = true
-        AlertLabel.Text = string.format("[!] MÈO GẦN: %s (%dm)", nearName, math.floor(nearDist))
+        AlertLabel.Text = string.format("[!] QUÁI VẬT GẦN: %dm", math.floor(nearDist))
     else
         AlertLabel.Visible = false
         for _, f in pairs(alertEdges) do f.BackgroundTransparency = 1 end
@@ -552,83 +421,11 @@ local function refreshCharCache()
     local c = char()
     if not c then return end
     for _, p in ipairs(c:GetDescendants()) do
-        if p:IsA("BasePart") and p.Name ~= "MHS_Hitbox" then
+        if p:IsA("BasePart") then
             charParts[p] = {col = p.CanCollide, trans = p.LocalTransparencyModifier, rawTrans = p.Transparency}
         elseif p:IsA("Decal") or p:IsA("Texture") then
             charDecals[p] = p.Transparency
         end
-    end
-end
-
-local function clearFly()
-    if flyBV then pcall(function() flyBV:Destroy() end); flyBV = nil end
-    if flyBG then pcall(function() flyBG:Destroy() end); flyBG = nil end
-end
-
-local function updateFly()
-    local root = hrp()
-    local h = hum()
-    if not S.Fly or not root or not h or unloaded then
-        clearFly()
-        if h and h.PlatformStand then h.PlatformStand = false end
-        return
-    end
-    if not flyBV or flyBV.Parent ~= root then
-        clearFly()
-        flyBV = Instance.new("BodyVelocity")
-        flyBV.MaxForce = Vector3.new(1e5,1e5,1e5)
-        flyBV.P = 1e5
-        flyBV.Parent = root
-        flyBG = Instance.new("BodyGyro")
-        flyBG.MaxTorque = Vector3.new(1e5,1e5,1e5)
-        flyBG.P = 1e4
-        flyBG.Parent = root
-        h.PlatformStand = true
-    end
-    local cam = Workspace.CurrentCamera
-    local dir = h.MoveDirection
-    local vel = Vector3.zero
-    if cam and dir.Magnitude > 0.05 then
-        local combined = dir.Unit + Vector3.new(0, cam.CFrame.LookVector.Y * 0.65, 0)
-        if combined.Magnitude > 0.05 then
-            vel = combined.Unit * S.FlySpeed
-        else
-            vel = dir.Unit * S.FlySpeed
-        end
-    end
-    flyBV.Velocity = vel
-    if cam then flyBG.CFrame = cam.CFrame end
-    h.PlatformStand = true
-end
-
-local function updateHitbox()
-    local c = char()
-    local root = hrp()
-    if not c or not root or unloaded then
-        if hitboxPart then pcall(function() hitboxPart:Destroy() end); hitboxPart = nil end
-        return
-    end
-    if S.HitboxExpander then
-        local sz = Vector3.new(S.HitboxSize, S.HitboxSize, S.HitboxSize)
-        if not hitboxPart or hitboxPart.Parent ~= c then
-            if hitboxPart then pcall(function() hitboxPart:Destroy() end) end
-            local p = Instance.new("Part")
-            p.Name = "MHS_Hitbox"
-            p.Size = sz
-            p.Transparency = 1
-            p.CanCollide = false
-            p.CanTouch = true
-            p.CanQuery = false
-            p.Massless = true
-            p.Anchored = false
-            p.Parent = c
-            hitboxPart = p
-        end
-        hitboxPart.Size = sz
-        hitboxPart.CFrame = root.CFrame
-    elseif hitboxPart then
-        pcall(function() hitboxPart:Destroy() end)
-        hitboxPart = nil
     end
 end
 
@@ -684,10 +481,10 @@ local function applyCharMods()
 
     local h = hum()
     if h then
-        if S.WalkEnabled and not S.Fly and not S.BurstActive and h.WalkSpeed ~= S.WalkSpeed then
+        if S.WalkEnabled and not S.BurstActive and h.WalkSpeed ~= S.WalkSpeed then
             h.WalkSpeed = S.WalkSpeed
         end
-        if S.JumpEnabled and not S.Fly then
+        if S.JumpEnabled then
             h.UseJumpPower = true
             if h.JumpPower ~= S.JumpPower then h.JumpPower = S.JumpPower end
         end
@@ -704,207 +501,32 @@ track(RunService.Stepped:Connect(function()
 end))
 
 --==================================================
--- AUTO ESCAPE & AUTO TAG
+-- AUTO ESCAPE
 --==================================================
 local function tryAutoEscape()
     local root = hrp()
-    if not root or isLocalCat() or rescuingAll then return end
-    local nearCat, minD = nil, math.huge
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LP and isCat(p) and p.Character then
-            local r = p.Character:FindFirstChild("HumanoidRootPart")
-            if r then
-                local d = (r.Position - root.Position).Magnitude
-                if d < minD then minD = d; nearCat = p end
+    if not root or panicMode then return end
+    local nearMonster, minD = nil, math.huge
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if isMonster(obj) then
+            local pos = getPos(obj)
+            if pos then
+                local d = (pos - root.Position).Magnitude
+                if d < minD then minD = d; nearMonster = obj end
             end
         end
     end
-    if nearCat and minD < S.EscapeDist then
-        local cr = nearCat.Character:FindFirstChild("HumanoidRootPart")
-        if cr then
-            local dir = root.Position - cr.Position
+    if nearMonster and minD < S.EscapeDist then
+        local mPos = getPos(nearMonster)
+        if mPos then
+            local dir = root.Position - mPos
             if dir.Magnitude < 0.1 then dir = Vector3.new(1,0,0) end
-            local dest = lastSafeCFrame and lastSafeCFrame.Position or (root.Position + dir.Unit * 28 + Vector3.new(0, 6, 0))
+            local dest = root.Position + dir.Unit * 30 + Vector3.new(0, 6, 0)
             root.AssemblyLinearVelocity = Vector3.zero
             root.CFrame = CFrame.new(dest)
-            log("Auto Escape khỏi " .. nearCat.DisplayName)
+            log("Auto Escape khỏi quái vật!")
         end
     end
-end
-
-local function tryAutoTag()
-    if not isLocalCat() then return end
-    local root = hrp()
-    if not root then return end
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LP and isMouse(p) and p.Character then
-            local tRoot = p.Character:FindFirstChild("HumanoidRootPart")
-            local tHum = p.Character:FindFirstChildOfClass("Humanoid")
-            if tRoot and tHum and tHum.Health > 0 then
-                local d = (tRoot.Position - root.Position).Magnitude
-                if d < 55 then
-                    root.CFrame = tRoot.CFrame * CFrame.new(0, 0, 2)
-                    pcall(function() tHum.Health = 0 end)
-                    log("Auto Tag: " .. p.DisplayName)
-                    break
-                end
-            end
-        end
-    end
-end
-
---==================================================
--- CỨU TẤT CẢ NHANH
---==================================================
-local RESCUE_REMOTE_KW = {"rescue","revive","untrap","uncage","unjail","cứu"}
-
-local function matchList(str, list)
-    if type(str) ~= "string" then return false end
-    local low = str:lower()
-    for _, kw in ipairs(list) do
-        if low == kw or low:find(kw, 1, true) then return true end
-    end
-    return false
-end
-
-local function isPlayerTrapped(p)
-    if not p or p == LP or isCat(p) then return false end
-    local c = p.Character
-    local h = c and c:FindFirstChildOfClass("Humanoid")
-    local root = c and c:FindFirstChild("HumanoidRootPart")
-    if not h or not root or h.Health <= 0 then return false end
-    if h.Sit or h.PlatformStand or h.WalkSpeed <= 2 then return true end
-    if h.MaxHealth > 0 and h.Health < h.MaxHealth * 0.65 then return true end
-    local okA, attrs = pcall(function() return c:GetAttributes() end)
-    if okA and type(attrs) == "table" then
-        for k, v in pairs(attrs) do
-            if v == true and (tostring(k):lower():find("trap") or tostring(k):lower():find("cage")
-            or tostring(k):lower():find("jail") or tostring(k):lower():find("caught")) then
-                return true
-            end
-        end
-    end
-    return false
-end
-
-local function triggerRescueRemotes(targets)
-    local count = 0
-    for _, obj in ipairs(ReplicatedStorage:GetDescendants()) do
-        if (obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")) and matchList(obj.Name, RESCUE_REMOTE_KW) then
-            if obj:IsA("RemoteEvent") then
-                pcall(function() obj:FireServer() end)
-                for _, p in ipairs(targets) do
-                    pcall(function() obj:FireServer(p) end)
-                    pcall(function() obj:FireServer(p.Character) end)
-                end
-            else
-                pcall(function() obj:InvokeServer() end)
-                for _, p in ipairs(targets) do
-                    pcall(function() obj:InvokeServer(p) end)
-                end
-            end
-            count += 1
-        end
-    end
-    return count
-end
-
-local function rescueAllFast()
-    if rescuingAll or unloaded then return end
-    local root = hrp()
-    if not root then log("Không có nhân vật để cứu"); return end
-
-    rescuingAll = true
-    local startCF = lastSafeCFrame or root.CFrame
-    refreshRoleCache(true)
-
-    local targets = {}
-    for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LP and not isCat(p) and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
-            if isPlayerTrapped(p) then table.insert(targets, p) end
-        end
-    end
-    if #targets == 0 then
-        for _, p in ipairs(Players:GetPlayers()) do
-            if p ~= LP and not isCat(p) and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
-                table.insert(targets, p)
-            end
-        end
-    end
-
-    local remoteFired = triggerRescueRemotes(targets)
-
-    task.spawn(function()
-        local ok, err = pcall(function()
-            local interactives = {}
-            local count = 0
-            for _, obj in ipairs(Workspace:GetDescendants()) do
-                count += 1
-                if count % 500 == 0 then task.wait() end
-                if unloaded then break end
-                if obj:IsA("ProximityPrompt") and obj.Enabled then
-                    table.insert(interactives, obj)
-                elseif obj:IsA("ClickDetector") then
-                    table.insert(interactives, obj)
-                end
-            end
-
-            local promptCount = 0
-            local function triggerAt(pos, radius)
-                for _, it in ipairs(interactives) do
-                    local parent = it.Parent
-                    if parent then
-                        local pPos = nil
-                        if parent:IsA("BasePart") then pPos = parent.Position
-                        elseif parent:IsA("Model") then pPos = parent:GetPivot().Position end
-                        if pPos and (pPos - pos).Magnitude <= radius then
-                            local okF = pcall(function()
-                                if it:IsA("ProximityPrompt") then
-                                    if type(fireproximityprompt) == "function" then
-                                        fireproximityprompt(it)
-                                    else
-                                        it.HoldDuration = 0
-                                        it.RequiresLineOfSight = false
-                                        it:InputHoldBegin()
-                                        task.wait(0.05)
-                                        it:InputHoldEnd()
-                                    end
-                                elseif it:IsA("ClickDetector") then
-                                    if type(fireclickdetector) == "function" then
-                                        fireclickdetector(it)
-                                    end
-                                end
-                            end)
-                            if okF then promptCount += 1 end
-                        end
-                    end
-                end
-            end
-
-            for _, p in ipairs(targets) do
-                if unloaded then break end
-                local tRoot = p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-                local curRoot = hrp()
-                if tRoot and curRoot then
-                    curRoot.AssemblyLinearVelocity = Vector3.zero
-                    curRoot.CFrame = tRoot.CFrame * CFrame.new(0, 0, 3)
-                    triggerAt(tRoot.Position, 26)
-                    safeWait()
-                end
-            end
-
-            local curRoot = hrp()
-            if curRoot and startCF then
-                curRoot.AssemblyLinearVelocity = Vector3.zero
-                curRoot.CFrame = startCF + Vector3.new(0, 2, 0)
-            end
-            log(string.format("Cứu xong: %d mục tiêu | %d prompt | %d remote", #targets, promptCount, remoteFired))
-        end)
-        if not ok then
-            log("Lỗi Cứu All: " .. tostring(err))
-        end
-        rescuingAll = false
-    end)
 end
 
 --==================================================
@@ -985,44 +607,52 @@ end
 --==================================================
 -- TELEPORT HELPERS
 --==================================================
-local function findNearest(filterFn)
+local function findNearestPlayer()
     local root = hrp(); if not root then return nil end
     local best, minD = nil, math.huge
     for _, p in ipairs(Players:GetPlayers()) do
-        if p ~= LP and p.Character and (not filterFn or filterFn(p)) then
-            local tRoot = p.Character:FindFirstChild("HumanoidRootPart")
-            local tHum = p.Character:FindFirstChildOfClass("Humanoid")
-            if tRoot and tHum and tHum.Health > 0 then
-                local d = (tRoot.Position - root.Position).Magnitude
-                if d < minD then minD = d; best = p end
+        if p ~= LP and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+            local d = (p.Character.HumanoidRootPart.Position - root.Position).Magnitude
+            if d < minD then minD = d; best = p end
+        end
+    end
+    return best
+end
+
+local function findNearestMonster()
+    local root = hrp(); if not root then return nil end
+    local best, minD = nil, math.huge
+    for _, obj in ipairs(Workspace:GetDescendants()) do
+        if isMonster(obj) then
+            local pos = getPos(obj)
+            if pos then
+                local d = (pos - root.Position).Magnitude
+                if d < minD then minD = d; best = obj end
             end
         end
     end
     return best
 end
 
-local function teleportTo(p)
+local function teleportTo(targetPos)
     local root = hrp()
-    local target = p and p.Character and p.Character:FindFirstChild("HumanoidRootPart")
-    if root and target then
+    if root and targetPos then
         root.AssemblyLinearVelocity = Vector3.zero
-        root.CFrame = target.CFrame * CFrame.new(0, 2, 4)
-        log("Đã tele đến " .. p.DisplayName)
-    else
-        log("Không tìm thấy mục tiêu")
+        root.CFrame = CFrame.new(targetPos + Vector3.new(0, 3, 0))
+        log("Đã teleport")
     end
 end
 
 --==================================================
--- KHỞI TẠO GUI
+-- GUI LIGHT UI
 --==================================================
 GUI = Instance.new("ScreenGui")
 GUI.Name = GUI_NAME
 GUI.ResetOnSpawn = false
 GUI.IgnoreGuiInset = true
-GUI.DisplayOrder = 999999
+GUI.DisplayOrder = 9999
 GUI.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-attachGui(GUI)
+GUI.Parent = PG
 
 local Scale = Instance.new("UIScale", GUI)
 local function updateScale()
@@ -1095,10 +725,10 @@ corner(Window, 10)
 stroke(Window, C.Border, 1.5)
 
 ToggleBar = Instance.new("TextButton", GUI)
-ToggleBar.Size = UDim2.fromOffset(150, 34)
+ToggleBar.Size = UDim2.fromOffset(160, 34)
 ToggleBar.Position = UDim2.new(0, 10, 0, 62)
 ToggleBar.BackgroundColor3 = C.White
-ToggleBar.Text = "☰ MOUSE HIDE & SEEK"
+ToggleBar.Text = "☰ BACKROOMS ARCADE"
 ToggleBar.TextColor3 = C.TextDark
 ToggleBar.Font = Enum.Font.GothamBold
 ToggleBar.TextSize = 11
@@ -1116,7 +746,7 @@ local function toggleMenu()
     lastToggle = os.clock()
     uiOpen = not uiOpen
     Window.Visible = uiOpen and not panicMode
-    ToggleBar.Text = uiOpen and "☰ MOUSE HIDE & SEEK" or "☰ MỞ MENU"
+    ToggleBar.Text = uiOpen and "☰ BACKROOMS ARCADE" or "☰ MỞ MENU"
     ToggleBar.BackgroundColor3 = uiOpen and C.White or C.TealLight
     ToggleBar.TextColor3 = uiOpen and C.TextDark or C.Teal
 end
@@ -1170,7 +800,7 @@ local Title = Instance.new("TextLabel", Top)
 Title.Size = UDim2.new(1, -65, 1, 0)
 Title.Position = UDim2.fromOffset(30, 0)
 Title.BackgroundTransparency = 1
-Title.Text = "MOUSE HIDE & SEEK • v1.4"
+Title.Text = "BACKROOMS ARCADE • v1.0"
 Title.TextColor3 = C.TextDark
 Title.Font = Enum.Font.GothamBold
 Title.TextSize = 11
@@ -1383,36 +1013,30 @@ local function renderTab(tab)
     end
 
     if tab == "ESP" then
-        groupTitle("HIỂN THỊ NGƯỜI CHƠI")
+        groupTitle("HIỂN THỊ QUA TƯỜNG")
         local g = grid()
-        toggle(g, "ESP Highlight", "ESP")
+        toggle(g, "ESP Quái vật", "ESP_Monster")
+        toggle(g, "ESP Vật phẩm", "ESP_Item")
+        toggle(g, "ESP Người chơi", "ESP_Player")
         toggle(g, "Khoảng cách [m]", "ESPDistance")
-        toggle(g, "Hiện Vai trò", "ESPRole")
-        toggle(g, "Chỉ hiện Mèo", "ESPCatOnly")
         toggle(g, "Tracer Line", "Tracer")
-        toggle(g, "Cảnh báo Mèo gần", "CatAlert")
+        toggle(g, "Cảnh báo nguy hiểm", "DangerAlert")
         choices("TẦM ESP (STUD)", {250, 400, 500, 800}, "ESPMaxDist")
 
         groupTitle("THAO TÁC")
         local g2 = grid()
         action(g2, "Tắt toàn bộ ESP", function()
-            S.ESP = false; S.Tracer = false; S.CatAlert = false
+            S.ESP_Monster = false; S.ESP_Item = false; S.ESP_Player = false
+            S.Tracer = false; S.DangerAlert = false
             clearESP(); clearTracers(); syncToggles()
-            log("Đã tắt ESP & Cảnh báo")
+            log("Đã tắt ESP")
         end, C.Red)
-        action(g2, "Quét lại Vai trò & ESP", function()
-            refreshRoleCache(true); clearESP(); updateESP()
-            log("Đã quét lại Vai trò & ESP")
+        action(g2, "Quét cập nhật ESP", function()
+            clearESP(); updateESP()
+            log("Đã quét lại ESP")
         end, C.Teal)
 
     elseif tab == "SINH TỒN" then
-        groupTitle("CỨU TẤT CẢ NHANH")
-        local gRes = grid()
-        action(gRes, "🚑 CỨU TẤT CẢ NGAY", function()
-            rescueAllFast()
-        end, C.Green)
-        toggle(gRes, "Auto Rescue (Tự cứu)", "AutoRescue")
-
         groupTitle("TỐC ĐỘ & NHẢY")
         choices("TỐC ĐỘ CHẠY", {16, 28, 40, 70, 110}, "WalkSpeed")
         local g1 = grid()
@@ -1431,18 +1055,17 @@ local function renderTab(tab)
         toggle(g2, "Bật JumpPower", "JumpEnabled")
         toggle(g2, "Nhảy vô hạn", "InfiniteJump")
 
-        choices("TỐC ĐỘ BAY", {25, 45, 75, 110}, "FlySpeed")
+        groupTitle("ẨN MÌNH & XUYÊN TƯỜNG")
         local g3 = grid()
-        toggle(g3, "Fly (Bay tự do)", "Fly", function(v) if not v then clearFly() end end)
         toggle(g3, "Noclip (Xuyên tường)", "Noclip", function() refreshCharCache() end)
         toggle(g3, "Tàng hình (Stealth)", "StealthInvisible", function() applyCharMods() end)
-        toggle(g3, "Auto Escape", "AutoEscape")
+        toggle(g3, "Auto Escape (Né quái)", "AutoEscape")
 
         groupTitle("KHÔI PHỤC")
         local g4 = grid()
         action(g4, "Khôi phục nhân vật", function()
-            S.Noclip = false; S.WalkEnabled = false; S.JumpEnabled = false; S.BurstActive = false; S.Fly = false
-            clearFly(); refreshCharCache()
+            S.Noclip = false; S.WalkEnabled = false; S.JumpEnabled = false; S.BurstActive = false
+            refreshCharCache()
             for part in pairs(charParts) do
                 if part and part.Parent then part.CanCollide = true; part.Anchored = false end
             end
@@ -1452,46 +1075,25 @@ local function renderTab(tab)
             log("Đã khôi phục nhân vật")
         end, C.Green)
 
-    elseif tab == "MÈO (HUNTER)" then
-        choices("KÍCH THƯỚC HITBOX", {10, 15, 22, 30}, "HitboxSize")
-        local g = grid()
-        toggle(g, "Hitbox Expander", "HitboxExpander")
-        toggle(g, "Auto Tag", "AutoTag")
-        action(g, "Bắt Chuột gần nhất", function()
-            if not isLocalCat() then log("Bạn không phải Mèo!"); return end
-            local target = findNearest(isMouse)
-            if target and target.Character then
-                local root = hrp()
-                local tRoot = target.Character:FindFirstChild("HumanoidRootPart")
-                local tHum = target.Character:FindFirstChildOfClass("Humanoid")
-                if root and tRoot then
-                    root.CFrame = tRoot.CFrame * CFrame.new(0, 0, 2)
-                    if tHum then pcall(function() tHum.Health = 0 end) end
-                    log("Đã bắt " .. target.DisplayName)
-                end
-            else
-                log("Không tìm thấy Chuột")
-            end
-        end, C.Red)
-        action(g, "Tắt Auto Tag", function()
-            S.AutoTag = false; syncToggles()
-            log("Đã tắt Auto Tag")
-        end, C.Orange)
-
     elseif tab == "DỊCH CHUYỂN" then
-        groupTitle("TELEPORT NGƯỜI CHƠI")
+        groupTitle("TELEPORT")
         local g = grid()
-        action(g, "Tới người gần nhất", function()
-            local p = findNearest(nil)
-            if p then teleportTo(p) else log("Không tìm thấy") end
+        action(g, "Tới người chơi gần nhất", function()
+            local p = findNearestPlayer()
+            if p and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+                teleportTo(p.Character.HumanoidRootPart.Position)
+            else
+                log("Không tìm thấy người chơi")
+            end
         end)
-        action(g, "Tới Mèo gần nhất", function()
-            local p = findNearest(isCat)
-            if p then teleportTo(p) else log("Không tìm thấy Mèo") end
-        end)
-        action(g, "Tới Chuột gần nhất", function()
-            local p = findNearest(isMouse)
-            if p then teleportTo(p) else log("Không tìm thấy Chuột") end
+        action(g, "Tới quái vật gần nhất", function()
+            local m = findNearestMonster()
+            if m then
+                local pos = getPos(m)
+                if pos then teleportTo(pos) else log("Không tìm thấy quái vật") end
+            else
+                log("Không tìm thấy quái vật")
+            end
         end)
 
         groupTitle("VỊ TRÍ AN TOÀN")
@@ -1538,7 +1140,7 @@ local function renderTab(tab)
         groupTitle("GỠ HUB")
         local g2 = grid()
         action(g2, "Gỡ Hub sạch", function()
-            if type(_G.MHS_Unload) == "function" then _G.MHS_Unload() end
+            if type(_G.BRA_Unload) == "function" then _G.BRA_Unload() end
         end, C.Red)
 
         groupTitle("NHẬT KÝ HOẠT ĐỘNG")
@@ -1557,7 +1159,7 @@ local function renderTab(tab)
     end
 end
 
-local tabs = {"ESP", "SINH TỒN", "MÈO (HUNTER)", "DỊCH CHUYỂN", "BẢO VỆ"}
+local tabs = {"ESP", "SINH TỒN", "DỊCH CHUYỂN", "BẢO VỆ"}
 for i, name in ipairs(tabs) do
     local b = Instance.new("TextButton", Sidebar)
     b.Size = UDim2.new(1, 0, 0, 25)
@@ -1586,17 +1188,19 @@ local function quickButton(text, cb)
     b.MouseButton1Click:Connect(cb)
 end
 
-quickButton("🚑 CỨU", rescueAllFast)
 quickButton("⚡ TELE", function()
-    local p = findNearest(nil)
-    if p then teleportTo(p) end
+    local p = findNearestPlayer()
+    if p and p.Character and p.Character:FindFirstChild("HumanoidRootPart") then
+        teleportTo(p.Character.HumanoidRootPart.Position)
+    end
 end)
 quickButton("🧹 ESP", function()
-    S.ESP = false; S.Tracer = false; S.CatAlert = false
+    S.ESP_Monster = false; S.ESP_Item = false; S.ESP_Player = false
+    S.Tracer = false; S.DangerAlert = false
     clearESP(); clearTracers(); syncToggles()
 end)
 quickButton("🛡 FIX", function()
-    S.Noclip = false; S.Fly = false; clearFly()
+    S.Noclip = false
     for part in pairs(charParts) do
         if part and part.Parent then part.CanCollide = true; part.Anchored = false end
     end
@@ -1647,23 +1251,16 @@ HUDText.TextSize = 9
 HUDText.TextWrapped = true
 
 --==================================================
--- WATCHDOG GIỮ GUI NẾU BỊ XÓA
+-- WATCHDOG & ANTI-BAN
 --==================================================
 task.spawn(function()
     while not unloaded do
-        task.wait(1.5)
-        if GUI and not GUI.Parent then
-            attachGui(GUI)
-        end
-        if AlertUI and not AlertUI.Parent then
-            attachGui(AlertUI)
-        end
+        task.wait(2)
+        if GUI and not GUI.Parent then GUI.Parent = PG end
+        if AlertUI and not AlertUI.Parent then AlertUI.Parent = PG end
     end
 end)
 
---==================================================
--- ANTI-BAN AN TOÀN
---==================================================
 local function isBanRemoteName(name)
     if type(name) ~= "string" then return false end
     local low = name:lower()
@@ -1729,18 +1326,19 @@ end
 local function unloadHub()
     if unloaded then return end
     unloaded = true
-    S.ESP = false; S.Tracer = false; S.CatAlert = false; S.Fly = false; S.LowGFX = false
-    clearESP(); clearTracers(); clearFly()
-    if hitboxPart then pcall(function() hitboxPart:Destroy() end); hitboxPart = nil end
+    S.ESP_Monster = false; S.ESP_Item = false; S.ESP_Player = false
+    S.Tracer = false; S.DangerAlert = false
+    clearESP(); clearTracers()
     if S.Fullbright then setFullbright(false) end
+    if S.LowGFX then toggleLowGFX(false) end
     for _, conn in ipairs(connections) do pcall(function() conn:Disconnect() end) end
     table.clear(connections)
     if GUI then pcall(function() GUI:Destroy() end) end
     if AlertUI then pcall(function() AlertUI:Destroy() end) end
-    _G.MHS_Unload = nil
-    print("[MHS v1.4] Đã gỡ Hub sạch.")
+    _G.BRA_Unload = nil
+    print("[Backrooms Arcade v1.0] Đã gỡ Hub sạch.")
 end
-_G.MHS_Unload = unloadHub
+_G.BRA_Unload = unloadHub
 
 pcall(function()
     track(LP.Idled:Connect(function()
@@ -1759,8 +1357,6 @@ track(UserInputService.JumpRequest:Connect(function()
 end))
 
 track(LP.CharacterAdded:Connect(function()
-    clearFly()
-    hitboxPart = nil
     task.wait(0.6)
     if unloaded then return end
     refreshCharCache()
@@ -1770,17 +1366,12 @@ track(LP.CharacterAdded:Connect(function()
 end))
 
 track(Players.PlayerRemoving:Connect(function(p)
-    roleCache[p] = nil
     removeESP(p)
-    local tr = tracerLines[p]
-    if tr and tr.line then pcall(function() tr.line:Remove() end) end
-    tracerLines[p] = nil
 end))
 
 track(RunService.RenderStepped:Connect(function()
     if unloaded then return end
     updateTracers()
-    updateFly()
 end))
 
 local lastLogic, lastHud = 0, 0
@@ -1799,41 +1390,29 @@ track(RunService.Heartbeat:Connect(function()
 
     if now - lastLogic >= 0.22 then
         lastLogic = now
-        refreshRoleCache(false)
         applyCharMods()
-        updateHitbox()
         updateESP()
-        updateCatAlert()
+        updateDangerAlert()
 
         local root = hrp()
         local h = hum()
 
         if now - lastSafeCheck >= 0.8 then
             lastSafeCheck = now
-            if root and h and h.FloorMaterial ~= Enum.Material.Air and root.Position.Y > 5 and not S.Fly then
+            if root and h and h.FloorMaterial ~= Enum.Material.Air and root.Position.Y > 5 then
                 lastSafeCFrame = root.CFrame
             end
         end
 
-        if root and S.AntiVoid and not S.Fly and root.Position.Y < S.VoidY and lastSafeCFrame then
+        if root and S.AntiVoid and root.Position.Y < -60 and lastSafeCFrame then
             root.AssemblyLinearVelocity = Vector3.zero
             root.CFrame = lastSafeCFrame + Vector3.new(0, 3, 0)
             log("Anti-Void: Đã cứu")
         end
 
-        if S.AutoEscape and now - lastEscapeCheck >= 0.25 and root and not isLocalCat() then
+        if S.AutoEscape and now - lastEscapeCheck >= 0.25 and root then
             lastEscapeCheck = now
             tryAutoEscape()
-        end
-
-        if S.AutoTag and isLocalCat() and now - lastAutoTag >= 0.35 then
-            lastAutoTag = now
-            tryAutoTag()
-        end
-
-        if S.AutoRescue and not isLocalCat() and now - lastAutoRescue >= 2.5 and not rescuingAll then
-            lastAutoRescue = now
-            task.spawn(rescueAllFast)
         end
     end
 
@@ -1841,10 +1420,8 @@ track(RunService.Heartbeat:Connect(function()
         lastHud = now
         local h = hum()
         local root = hrp()
-        local role = isLocalCat() and "MÈO" or "CHUỘT"
         local hud = string.format(
-            "Vai trò: %s | HP: %d\nSpeed: %d | Y: %d",
-            role,
+            "HP: %d | Speed: %d\nY: %d",
             h and math.floor(h.Health) or 0,
             h and math.floor(h.WalkSpeed) or 0,
             root and math.floor(root.Position.Y) or 0
@@ -1866,26 +1443,18 @@ end))
 -- Khởi tạo
 local okInit, errInit = pcall(function()
     refreshCharCache()
-    refreshRoleCache(true)
     renderTab("ESP")
     Window.Visible = true
     ToggleBar.Visible = true
-    ToggleBar.Text = "☰ MOUSE HIDE & SEEK"
+    ToggleBar.Text = "☰ BACKROOMS ARCADE"
     uiOpen = true
 end)
 
 if okInit then
-    log("v1.4 FULL SAFE sẵn sàng")
-    pcall(function()
-        StarterGui:SetCore("SendNotification", {
-            Title = "Mouse Hide & Seek v1.4",
-            Text = "Đã tải menu! Bấm '☰ MOUSE HIDE & SEEK' để mở.",
-            Duration = 5
-        })
-    end)
-    print("[Mouse Hide & Seek v1.4] Đã tải thành công!")
+    log("v1.0 sẵn sàng")
+    print("[Backrooms Arcade v1.0] Đã tải thành công! Bấm '☰ BACKROOMS ARCADE' để mở menu.")
 else
-    warn("[Mouse Hide & Seek v1.4] Lỗi khởi tạo: " .. tostring(errInit))
+    warn("[Backrooms Arcade v1.0] Lỗi khởi tạo: " .. tostring(errInit))
 end
 
 task.delay(1.2, function()
