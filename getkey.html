@@ -1,547 +1,718 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="vi">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
-<title>FREETKL • KEY PORTAL</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0">
+<meta name="theme-color" content="#0c0e16">
+<meta name="referrer" content="no-referrer">
+<title>Mega Kamereon • Lấy Key</title>
 <style>
-  :root{
-    --bg:#060810;
-    --bg2:#0c0e16;
-    --panel:rgba(17,20,32,.82);
-    --card:rgba(25,29,45,.78);
-    --border:rgba(42,50,74,.9);
-    --cyan:#00e5ff;
-    --cyan-soft:rgba(0,229,255,.16);
-    --purple:#a855f7;
-    --purple-soft:rgba(168,85,247,.16);
-    --green:#22c55e;
-    --red:#ef4444;
-    --gold:#facc15;
-    --text:#f1f5f9;
-    --sub:#94a3b8;
-    --font:'Segoe UI',system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
-    --mono:'JetBrains Mono','Cascadia Code',Consolas,monospace;
-  }
-  *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-  html,body{height:100%}
-  body{
-    background:radial-gradient(circle at 20% 15%,#101a33 0%,transparent 45%),
-               radial-gradient(circle at 85% 80%,#1d1036 0%,transparent 45%),
-               var(--bg);
-    color:var(--text);
-    font-family:var(--font);
-    display:flex;align-items:center;justify-content:center;
-    padding:18px;overflow:hidden;position:relative;
+  * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+  :root {
+    --bg: #0c0e16;
+    --panel: #111420;
+    --card: #191d2d;
+    --card-hover: #21273c;
+    --border: #2a324a;
+    --accent: #00e5ff;
+    --accent2: #a855f7;
+    --green: #22c55e;
+    --red: #ef4444;
+    --gold: #facc15;
+    --text: #f1f5f9;
+    --subtext: #94a3b8;
   }
 
-  /* Canvas nền hạt sáng */
-  #bgCanvas{
-    position:fixed;inset:0;width:100%;height:100%;z-index:0;pointer-events:none;
-  }
-  /* Lưới mờ phía sau */
-  .grid-overlay{
-    position:fixed;inset:0;z-index:0;pointer-events:none;opacity:.28;
-    background-image:
-      linear-gradient(rgba(0,229,255,.08) 1px,transparent 1px),
-      linear-gradient(90deg,rgba(0,229,255,.08) 1px,transparent 1px);
-    background-size:42px 42px;
-    mask-image:radial-gradient(ellipse at center,#000 30%,transparent 78%);
-    -webkit-mask-image:radial-gradient(ellipse at center,#000 30%,transparent 78%);
+  html, body {
+    min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    overflow-x: hidden;
   }
 
-  /* Quầng sáng */
-  .orb{
-    position:fixed;border-radius:50%;filter:blur(70px);z-index:0;pointer-events:none;
-    animation:floatOrb 9s ease-in-out infinite alternate;
-  }
-  .orb-1{width:260px;height:260px;background:rgba(0,229,255,.18);top:-60px;left:-40px}
-  .orb-2{width:300px;height:300px;background:rgba(168,85,247,.16);bottom:-90px;right:-60px;animation-delay:-3s}
-  @keyframes floatOrb{
-    0%{transform:translate(0,0) scale(1)}
-    100%{transform:translate(24px,-18px) scale(1.12)}
-  }
-
-  /* Thẻ chính */
-  .card{
-    position:relative;z-index:2;width:100%;max-width:430px;
-    background:linear-gradient(160deg,rgba(22,26,42,.9),rgba(12,14,22,.94));
-    backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);
-    border-radius:20px;
-    border:1px solid var(--border);
-    padding:26px 22px 22px;
-    box-shadow:0 24px 60px rgba(0,0,0,.65),0 0 0 1px rgba(0,229,255,.08) inset;
-    animation:cardIn .55s cubic-bezier(.22,1.2,.36,1) both;
-    overflow:hidden;
-  }
-  .card::before{
-    content:"";position:absolute;inset:-1px;border-radius:20px;padding:1px;
-    background:linear-gradient(120deg,var(--cyan),transparent 30%,transparent 70%,var(--purple));
-    -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);
-    -webkit-mask-composite:xor;mask-composite:exclude;
-    opacity:.7;animation:borderPulse 3.5s ease-in-out infinite;
-    pointer-events:none;
-  }
-  @keyframes borderPulse{0%,100%{opacity:.45}50%{opacity:.95}}
-  @keyframes cardIn{
-    0%{opacity:0;transform:translateY(24px) scale(.94)}
-    100%{opacity:1;transform:translateY(0) scale(1)}
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background:
+      radial-gradient(ellipse at top left, rgba(0, 229, 255, 0.15), transparent 55%),
+      radial-gradient(ellipse at bottom right, rgba(168, 85, 247, 0.18), transparent 55%),
+      radial-gradient(ellipse at center, rgba(0, 229, 255, 0.04), transparent 70%);
+    pointer-events: none;
+    z-index: 0;
   }
 
-  /* Header */
-  .top{display:flex;align-items:center;gap:12px;margin-bottom:18px}
-  .logo{
-    width:42px;height:42px;border-radius:12px;flex:none;
-    background:radial-gradient(circle at 30% 30%,var(--cyan),#0369a1 70%);
-    display:flex;align-items:center;justify-content:center;
-    font-size:22px;box-shadow:0 0 18px rgba(0,229,255,.55);
-    animation:logoPulse 2.4s ease-in-out infinite;
-  }
-  @keyframes logoPulse{
-    0%,100%{box-shadow:0 0 14px rgba(0,229,255,.45)}
-    50%{box-shadow:0 0 26px rgba(0,229,255,.85)}
-  }
-  .title-wrap{display:flex;flex-direction:column;line-height:1.15}
-  .title{font-size:15px;font-weight:800;letter-spacing:1.5px;color:var(--cyan)}
-  .subtitle{font-size:11px;color:var(--sub);letter-spacing:.5px}
-
-  /* Badge trạng thái */
-  .status-row{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
-  .badge{
-    display:inline-flex;align-items:center;gap:6px;
-    font-size:10px;font-weight:700;padding:5px 10px;border-radius:999px;
-    background:rgba(34,197,94,.12);color:var(--green);
-    border:1px solid rgba(34,197,94,.35);
-  }
-  .badge .dot{width:7px;height:7px;border-radius:50%;background:var(--green);
-    box-shadow:0 0 8px var(--green);animation:blink 1.4s infinite}
-  @keyframes blink{0%,100%{opacity:1}50%{opacity:.35}}
-  .badge.error{background:rgba(239,68,68,.12);color:var(--red);border-color:rgba(239,68,68,.4)}
-  .badge.error .dot{background:var(--red);box-shadow:0 0 8px var(--red)}
-
-  .timer{
-    font-family:var(--mono);font-size:11px;color:var(--sub);
-    background:rgba(148,163,184,.1);padding:4px 9px;border-radius:8px;
-    border:1px solid rgba(148,163,184,.18);
-  }
-  .timer.warn{color:var(--gold);border-color:rgba(250,204,21,.4);background:rgba(250,204,21,.1)}
-  .timer.danger{color:var(--red);border-color:rgba(239,68,68,.4);background:rgba(239,68,68,.12)}
-
-  /* Ô hiển thị key */
-  .key-box{
-    position:relative;border-radius:14px;
-    background:linear-gradient(145deg,rgba(10,13,22,.95),rgba(20,24,38,.95));
-    border:1px solid rgba(0,229,255,.28);
-    padding:20px 14px;text-align:center;margin-bottom:16px;
-    overflow:hidden;
-  }
-  .key-box::after{
-    content:"";position:absolute;top:0;left:-60%;width:45%;height:100%;
-    background:linear-gradient(100deg,transparent,rgba(0,229,255,.22),transparent);
-    transform:skewX(-18deg);
-    animation:shimmer 3.2s infinite;
-    pointer-events:none;
-  }
-  @keyframes shimmer{
-    0%{left:-60%}
-    55%{left:130%}
-    100%{left:130%}
-  }
-  .key-text{
-    font-family:var(--mono);
-    font-size:clamp(17px,4.8vw,23px);
-    font-weight:800;letter-spacing:1.2px;
-    color:#fff;
-    text-shadow:0 0 12px rgba(0,229,255,.75),0 0 28px rgba(0,229,255,.35);
-    word-break:break-all;
-    user-select:all;-webkit-user-select:all;
-    transition:opacity .35s;
-  }
-  .key-text.scramble{color:var(--cyan);opacity:.85}
-  .key-hint{font-size:10px;color:var(--sub);margin-top:8px}
-
-  /* Nút Copy */
-  .copy-btn{
-    width:100%;border:0;cursor:pointer;
-    padding:14px 16px;border-radius:12px;
-    font-family:var(--font);font-size:13px;font-weight:800;letter-spacing:.6px;
-    color:#041018;
-    background:linear-gradient(100deg,var(--cyan),#67e8f9 45%,var(--purple));
-    background-size:200% 100%;
-    box-shadow:0 8px 24px rgba(0,229,255,.28);
-    transition:transform .12s,box-shadow .25s,background-position .5s;
-    display:flex;align-items:center;justify-content:center;gap:8px;
-  }
-  .copy-btn:hover{background-position:100% 0;box-shadow:0 10px 30px rgba(168,85,247,.35)}
-  .copy-btn:active{transform:scale(.97)}
-  .copy-btn.copied{
-    background:linear-gradient(100deg,#22c55e,#4ade80);
-    color:#04210f;box-shadow:0 8px 24px rgba(34,197,94,.35);
-  }
-  .copy-btn:disabled{filter:grayscale(.7);opacity:.55;cursor:not-allowed}
-
-  /* Hướng dẫn */
-  .steps{
-    margin-top:18px;display:flex;flex-direction:column;gap:8px;
-  }
-  .step{
-    display:flex;align-items:flex-start;gap:10px;
-    font-size:11.5px;color:var(--sub);line-height:1.4;
-    background:rgba(255,255,255,.025);
-    border:1px solid rgba(255,255,255,.05);
-    border-radius:10px;padding:9px 11px;
-  }
-  .step .num{
-    flex:none;width:18px;height:18px;border-radius:50%;
-    background:var(--cyan-soft);color:var(--cyan);
-    font-size:10px;font-weight:800;
-    display:flex;align-items:center;justify-content:center;
-    border:1px solid rgba(0,229,255,.35);
-  }
-  .step strong{color:var(--text)}
-
-  /* Toast */
-  .toast{
-    position:fixed;left:50%;bottom:26px;transform:translate(-50%,80px);
-    background:rgba(17,20,32,.95);color:var(--text);
-    border:1px solid rgba(0,229,255,.4);
-    padding:11px 18px;border-radius:12px;
-    font-size:12px;font-weight:700;
-    box-shadow:0 10px 30px rgba(0,0,0,.5),0 0 16px rgba(0,229,255,.2);
-    opacity:0;pointer-events:none;z-index:99;
-    transition:transform .3s cubic-bezier(.22,1.2,.36,1),opacity .25s;
-    display:flex;align-items:center;gap:8px;
-  }
-  .toast.show{transform:translate(-50%,0);opacity:1}
-  .toast.ok{border-color:rgba(34,197,94,.5)}
-  .toast.err{border-color:rgba(239,68,68,.5)}
-
-  /* Footer */
-  .footer{
-    margin-top:16px;text-align:center;font-size:10px;color:rgba(148,163,184,.55);
-    letter-spacing:.4px;
+  .wrapper {
+    position: relative;
+    z-index: 1;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px 16px;
   }
 
-  /* Error state ẩn card bình thường */
-  .hidden{display:none!important}
+  .card {
+    width: 100%;
+    max-width: 480px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    padding: 28px 22px 24px;
+    box-shadow:
+      0 20px 60px rgba(0, 0, 0, 0.5),
+      0 0 0 1px rgba(0, 229, 255, 0.08),
+      inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    animation: fadeUp 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+  }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(20px) scale(0.98); }
+    to   { opacity: 1; transform: translateY(0) scale(1); }
+  }
+
+  .header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+    padding-bottom: 18px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .logo {
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 22px;
+    flex-shrink: 0;
+    box-shadow: 0 4px 16px rgba(0, 229, 255, 0.3);
+  }
+
+  .brand h1 {
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: 0.5px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+
+  .brand p {
+    font-size: 11px;
+    color: var(--subtext);
+    margin-top: 2px;
+  }
+
+  .status {
+    padding: 10px 14px;
+    border-radius: 10px;
+    font-size: 12px;
+    font-weight: 600;
+    margin-bottom: 16px;
+    display: none;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .status.show { display: flex; }
+  .status.success { background: rgba(34, 197, 94, 0.12); color: var(--green); border: 1px solid rgba(34, 197, 94, 0.3); }
+  .status.error   { background: rgba(239, 68, 68, 0.12); color: var(--red);   border: 1px solid rgba(239, 68, 68, 0.3); }
+  .status.warning { background: rgba(250, 204, 21, 0.12); color: var(--gold); border: 1px solid rgba(250, 204, 21, 0.3); }
+
+  .label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 1.2px;
+    color: var(--subtext);
+    margin-bottom: 8px;
+    font-weight: 700;
+  }
+
+  .keybox {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 20px 16px;
+    text-align: center;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 0.2s, background 0.2s;
+    margin-bottom: 14px;
+    cursor: pointer;
+  }
+
+  .keybox::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(0, 229, 255, 0.08), transparent);
+    animation: shimmer 3s infinite;
+  }
+
+  @keyframes shimmer {
+    0%   { transform: translateX(-100%); }
+    100% { transform: translateX(100%); }
+  }
+
+  .keybox:hover {
+    border-color: var(--accent);
+    background: var(--card-hover);
+  }
+
+  .keybox:active { transform: scale(0.99); }
+
+  .key-text {
+    position: relative;
+    font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    color: var(--text);
+    user-select: all;
+    -webkit-user-select: all;
+    word-break: break-all;
+  }
+
+  .key-text.expired {
+    color: var(--subtext);
+    text-decoration: line-through;
+    text-decoration-color: var(--red);
+  }
+
+  .key-hint {
+    font-size: 10px;
+    color: var(--subtext);
+    margin-top: 8px;
+    position: relative;
+  }
+
+  .btn-row {
+    display: flex;
+    gap: 10px;
+    margin-bottom: 16px;
+  }
+
+  .btn {
+    flex: 1;
+    padding: 13px 16px;
+    border-radius: 11px;
+    border: none;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.18s ease;
+    font-family: inherit;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    letter-spacing: 0.3px;
+  }
+
+  .btn:active { transform: scale(0.97); }
+
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    color: #0c0e16;
+    box-shadow: 0 4px 14px rgba(0, 229, 255, 0.3);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    box-shadow: 0 6px 20px rgba(0, 229, 255, 0.45);
+    transform: translateY(-1px);
+  }
+
+  .btn-primary:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+
+  .btn-secondary {
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--border);
+  }
+
+  .btn-secondary:hover:not(:disabled) {
+    background: var(--card-hover);
+    border-color: var(--accent);
+  }
+
+  .timer {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16px;
+  }
+
+  .timer-label {
+    font-size: 11px;
+    color: var(--subtext);
+    font-weight: 600;
+  }
+
+  .timer-value {
+    font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--accent);
+  }
+
+  .timer-value.urgent { color: var(--red); animation: pulse 1s infinite; }
+  .timer-value.expired { color: var(--red); }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50%      { opacity: 0.55; }
+  }
+
+  .steps {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 14px 16px;
+    margin-top: 16px;
+  }
+
+  .steps-title {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--accent);
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .step {
+    display: flex;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--subtext);
+    line-height: 1.5;
+    padding: 4px 0;
+  }
+
+  .step-num {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: rgba(0, 229, 255, 0.12);
+    color: var(--accent);
+    font-size: 10px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  .step-text b { color: var(--text); font-weight: 600; }
+
+  .footer {
+    text-align: center;
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px solid var(--border);
+    font-size: 10px;
+    color: var(--subtext);
+  }
+
+  .footer a {
+    color: var(--accent);
+    text-decoration: none;
+    font-weight: 600;
+  }
+
+  .footer a:hover { text-decoration: underline; }
+
+  .toast {
+    position: fixed;
+    bottom: 30px;
+    left: 50%;
+    transform: translateX(-50%) translateY(100px);
+    background: var(--panel);
+    border: 1px solid var(--accent);
+    border-radius: 12px;
+    padding: 12px 20px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.4);
+    opacity: 0;
+    transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
+    z-index: 999;
+    pointer-events: none;
+  }
+
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  .toast.success { border-color: var(--green); color: var(--green); }
+  .toast.error   { border-color: var(--red);   color: var(--red); }
+
+  .hidden { display: none !important; }
+
+  @media (max-width: 400px) {
+    .card { padding: 22px 18px 20px; }
+    .key-text { font-size: 16px; letter-spacing: 1px; }
+    .brand h1 { font-size: 13px; }
+  }
 </style>
 </head>
 <body>
+<div class="wrapper">
+  <div class="card">
+    <div class="header">
+      <div class="logo">🔑</div>
+      <div class="brand">
+        <h1>MEGA KAMEREON</h1>
+        <p>Key Retrieval • v4.0</p>
+      </div>
+    </div>
 
-<canvas id="bgCanvas"></canvas>
-<div class="grid-overlay"></div>
-<div class="orb orb-1"></div>
-<div class="orb orb-2"></div>
+    <div id="status" class="status"></div>
 
-<main class="card" id="card">
-  <div class="top">
-    <div class="logo">🔑</div>
-    <div class="title-wrap">
-      <div class="title">FREETKL • KEY PORTAL</div>
-      <div class="subtitle">Mega Kamereon Key System</div>
+    <div class="label">Your Key</div>
+
+    <div class="keybox" id="keybox" title="Bấm để copy">
+      <div class="key-text" id="keyText">Đang tải...</div>
+      <div class="key-hint" id="keyHint">Bấm để sao chép</div>
+    </div>
+
+    <div class="timer" id="timerBox">
+      <span class="timer-label">⏱ Thời gian còn lại</span>
+      <span class="timer-value" id="timerValue">--:--</span>
+    </div>
+
+    <div class="btn-row">
+      <button class="btn btn-primary" id="copyBtn">
+        <span id="copyIcon">📋</span>
+        <span id="copyText">COPY KEY</span>
+      </button>
+      <button class="btn btn-secondary" id="refreshBtn" title="Kiểm tra hết hạn">
+        🔄
+      </button>
+    </div>
+
+    <div class="steps">
+      <div class="steps-title">📖 HƯỚNG DẪN</div>
+      <div class="step">
+        <div class="step-num">1</div>
+        <div class="step-text">Bấm <b>COPY KEY</b> để sao chép vào clipboard</div>
+      </div>
+      <div class="step">
+        <div class="step-num">2</div>
+        <div class="step-text">Quay lại game, mở <b>Mega Kamereon Hub</b></div>
+      </div>
+      <div class="step">
+        <div class="step-num">3</div>
+        <div class="step-text">Dán key vào ô <b>FREETKL-XXXX-XXXX</b> và bấm XÁC NHẬN</div>
+      </div>
+      <div class="step">
+        <div class="step-num">4</div>
+        <div class="step-text">Key chỉ dùng được <b>1 lần duy nhất</b> trên thiết bị này</div>
+      </div>
+    </div>
+
+    <div class="footer">
+      💎 <b>Mega Kamereon Hub</b> • Key TTL: 15 phút<br>
+      <span style="opacity:0.6">Device-locked • Single-use</span>
     </div>
   </div>
+</div>
 
-  <div class="status-row">
-    <span class="badge" id="statusBadge"><span class="dot"></span><span id="statusText">ĐANG XÁC THỰC...</span></span>
-    <span class="timer" id="timerBox">--:--</span>
-  </div>
-
-  <div class="key-box">
-    <div class="key-text scramble" id="keyText">Đang giải mã...</div>
-    <div class="key-hint" id="keyHint">Nhấn giữ để bôi đen nếu không copy được</div>
-  </div>
-
-  <button class="copy-btn" id="copyBtn" disabled>
-    <span id="copyIcon">📋</span><span id="copyLabel">SAO CHÉP KEY</span>
-  </button>
-
-  <div class="steps">
-    <div class="step"><span class="num">1</span><div>Nhấn <strong>SAO CHÉP KEY</strong> ở trên.</div></div>
-    <div class="step"><span class="num">2</span><div>Quay lại <strong>Roblox / Delta Executor</strong>.</div></div>
-    <div class="step"><span class="num">3</span><div>Dán Key vào ô <strong>Nhập Key</strong> và bấm <strong>XÁC NHẬN</strong>.</div></div>
-  </div>
-
-  <div class="footer">Key có hiệu lực giới hạn • Không chia sẻ link này cho người khác</div>
-</main>
-
-<div class="toast" id="toast"><span id="toastIcon">✓</span><span id="toastMsg"></span></div>
+<div class="toast" id="toast"></div>
 
 <script>
-(function(){
+(function() {
   "use strict";
 
-  /* ====== LẤY KEY TỪ URL ====== */
-  const params = new URLSearchParams(location.search);
-  let rawKey = (params.get("key") || "").trim().toUpperCase();
-  // Chuẩn hoá: nếu người tạo link quên prefix hoặc sai chữ thường
-  if (rawKey && !rawKey.startsWith("FREETKL-") && /^[A-Z0-9]{4}-?[A-Z0-9]{4}$/.test(rawKey)) {
-    rawKey = "FREETKL-" + rawKey.replace("-", "-");
+  // ========== PARSE URL ==========
+  const params = new URLSearchParams(window.location.search);
+  const keyParam = params.get("key");
+  const expiresParam = params.get("expires");
+
+  const els = {
+    status: document.getElementById("status"),
+    keyText: document.getElementById("keyText"),
+    keyHint: document.getElementById("keyHint"),
+    keybox: document.getElementById("keybox"),
+    timerBox: document.getElementById("timerBox"),
+    timerValue: document.getElementById("timerValue"),
+    copyBtn: document.getElementById("copyBtn"),
+    copyIcon: document.getElementById("copyIcon"),
+    copyText: document.getElementById("copyText"),
+    refreshBtn: document.getElementById("refreshBtn"),
+    toast: document.getElementById("toast")
+  };
+
+  let currentKey = "";
+  let expiresAt = 0;
+  let timerInterval = null;
+  let isExpired = false;
+
+  // ========== VALIDATION ==========
+  const KEY_PATTERN = /^FREETKL-[A-Z0-9]{4}-[A-Z0-9]{4}$/i;
+
+  function isValidKey(k) {
+    return typeof k === "string" && KEY_PATTERN.test(k.trim());
   }
 
-  // Thời hạn: ưu tiên ?expires=unix, mặc định 15 phút kể từ lúc mở trang
-  let expiresAt = parseInt(params.get("expires") || "0", 10);
-  if (!expiresAt || isNaN(expiresAt) || expiresAt < Math.floor(Date.now()/1000)) {
-    expiresAt = Math.floor(Date.now()/1000) + 15 * 60;
+  function normalizeKey(k) {
+    return (k || "").trim().toUpperCase();
   }
 
-  const keyText    = document.getElementById("keyText");
-  const keyHint    = document.getElementById("keyHint");
-  const copyBtn    = document.getElementById("copyBtn");
-  const copyIcon   = document.getElementById("copyIcon");
-  const copyLabel  = document.getElementById("copyLabel");
-  const badge      = document.getElementById("statusBadge");
-  const statusText = document.getElementById("statusText");
-  const timerBox   = document.getElementById("timerBox");
-  const toast      = document.getElementById("toast");
-  const toastIcon  = document.getElementById("toastIcon");
-  const toastMsg   = document.getElementById("toastMsg");
-
-  /* ====== TOAST ====== */
-  let toastTimer = null;
-  function showToast(msg, type){
-    toastMsg.textContent = msg;
-    toast.className = "toast show " + (type === "err" ? "err" : "ok");
-    toastIcon.textContent = type === "err" ? "✕" : "✓";
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(()=>{ toast.classList.remove("show"); }, 2400);
+  function showStatus(msg, type) {
+    els.status.textContent = msg;
+    els.status.className = "status show " + (type || "warning");
   }
 
-  /* ====== KIỂM TRA KEY ====== */
-  const validKeyRegex = /^FREETKL-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
-
-  if (!rawKey) {
-    badge.classList.add("error");
-    statusText.textContent = "THIẾU KEY";
-    keyText.textContent = "KHÔNG TÌM THẤY KEY";
-    keyText.classList.remove("scramble");
-    keyText.style.color = "var(--red)";
-    keyText.style.textShadow = "0 0 12px rgba(239,68,68,.6)";
-    keyHint.textContent = "Hãy quay lại Menu → bấm 'TẠO LINK4M' để nhận link có key.";
-    timerBox.textContent = "--:--";
-    timerBox.classList.add("danger");
-    return;
+  function hideStatus() {
+    els.status.className = "status";
+    els.status.textContent = "";
   }
 
-  /* ====== HIỆU ỨNG GIẢI MÃ KEY (SCRAMBLE) ====== */
-  const SCRAMBLE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789-";
-  function scrambleTo(finalKey){
-    const totalFrames = 22;
-    let frame = 0;
-
-    const targetChars = finalKey.split("");
-    const interval = setInterval(()=>{
-      frame++;
-      const progress = frame / totalFrames;
-      let out = "";
-      for (let i = 0; i < targetChars.length; i++){
-        const ch = targetChars[i];
-        if (ch === "-") { out += "-"; continue; }
-        // Tỷ lệ đã "khóa" ký tự tăng dần từ trái sang phải
-        const revealed = (i / targetChars.length) < progress;
-        if (revealed) {
-          out += ch;
-        } else {
-          out += SCRAMBLE_CHARS[Math.floor(Math.random() * SCRAMBLE_CHARS.length)];
-        }
-      }
-      keyText.textContent = out;
-
-      if (frame >= totalFrames){
-        clearInterval(interval);
-        keyText.textContent = finalKey;
-        keyText.classList.remove("scramble");
-        keyText.style.color = "#fff";
-        finishInit(finalKey);
-      }
-    }, 38);
+  // ========== TOAST ==========
+  let toastTimeout = null;
+  function showToast(msg, type) {
+    els.toast.textContent = msg;
+    els.toast.className = "toast show " + (type || "");
+    clearTimeout(toastTimeout);
+    toastTimeout = setTimeout(() => {
+      els.toast.className = "toast";
+    }, 2400);
   }
 
-  /* ====== KHỞI TẠO SAU KHI GIẢI MÃ XONG ====== */
-  function finishInit(finalKey){
-    const isValidFormat = validKeyRegex.test(finalKey);
-    if (isValidFormat){
-      statusText.textContent = "KEY HỢP LỆ";
-      badge.classList.remove("error");
-    } else {
-      statusText.textContent = "ĐỊNH DẠNG LẠ";
-      badge.classList.add("error");
-    }
-
-    copyBtn.disabled = false;
-    keyHint.textContent = "Nhấn 'SAO CHÉP KEY' rồi quay lại game nhập.";
-    startCountdown();
+  // ========== FORMAT ==========
+  function formatKey(k) {
+    // Group: FREETKL-XXXX-XXXX already hyphenated
+    return k;
   }
 
-  /* ====== ĐẾM NGƯỢC ====== */
-  let countdownTimer = null;
-  function startCountdown(){
-    function tick(){
-      const now = Math.floor(Date.now()/1000);
-      let left = expiresAt - now;
-      if (left < 0) left = 0;
-
-      const mm = String(Math.floor(left / 60)).padStart(2, "0");
-      const ss = String(left % 60).padStart(2, "0");
-      timerBox.textContent = "⏱ " + mm + ":" + ss;
-
-      timerBox.classList.remove("warn","danger");
-      if (left <= 0) {
-        timerBox.classList.add("danger");
-        statusText.textContent = "KEY HẾT HẠN";
-        badge.classList.add("error");
-        copyBtn.disabled = true;
-        keyText.style.opacity = ".45";
-        clearInterval(countdownTimer);
-      } else if (left <= 120) {
-        timerBox.classList.add("danger");
-      } else if (left <= 300) {
-        timerBox.classList.add("warn");
-      }
-    }
-    tick();
-    countdownTimer = setInterval(tick, 1000);
+  function formatTime(seconds) {
+    if (seconds <= 0) return "00:00";
+    const m = Math.floor(seconds / 60);
+    const s = Math.floor(seconds % 60);
+    return String(m).padStart(2, "0") + ":" + String(s).padStart(2, "0");
   }
 
-  /* ====== COPY KEY ====== */
-  async function copyKey(){
-    const text = rawKey;
-    let ok = false;
-
-    // 1) Clipboard API chuẩn
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-        ok = true;
-      }
-    } catch(e){ ok = false; }
-
-    // 2) Fallback textarea (trình duyệt trong Zalo/FB/Messenger)
-    if (!ok) {
+  // ========== CLIPBOARD ==========
+  async function copyToClipboard(text) {
+    // Try modern API first
+    if (navigator.clipboard && window.isSecureContext) {
       try {
-        const ta = document.createElement("textarea");
-        ta.value = text;
-        ta.setAttribute("readonly","");
-        ta.style.position = "fixed";
-        ta.style.top = "-9999px";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.focus();
-        ta.select();
-        ta.setSelectionRange(0, text.length);
-        ok = document.execCommand("copy");
-        document.body.removeChild(ta);
-      } catch(e){ ok = false; }
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (err) {
+        // Fall through to legacy method
+      }
     }
 
-    if (ok){
-      copyBtn.classList.add("copied");
-      copyIcon.textContent = "✅";
-      copyLabel.textContent = "ĐÃ SAO CHÉP!";
-      showToast("Đã sao chép Key vào bộ nhớ tạm!", "ok");
-      setTimeout(()=>{
-        copyBtn.classList.remove("copied");
-        copyIcon.textContent = "📋";
-        copyLabel.textContent = "SAO CHÉP KEY";
-      }, 2200);
+    // Legacy fallback (textarea + execCommand)
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      ta.style.top = "0";
+      ta.setAttribute("readonly", "");
+      document.body.appendChild(ta);
+      ta.select();
+      ta.setSelectionRange(0, text.length);
+      const ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok;
+    } catch (err) {
+      return false;
+    }
+  }
+
+  // ========== HANDLE COPY ==========
+  async function handleCopy() {
+    if (isExpired) {
+      showToast("Key đã hết hạn, không thể copy", "error");
+      return;
+    }
+    if (!currentKey) {
+      showToast("Không có key để copy", "error");
+      return;
+    }
+    const ok = await copyToClipboard(currentKey);
+    if (ok) {
+      els.copyIcon.textContent = "✓";
+      els.copyText.textContent = "ĐÃ COPY";
+      els.copyBtn.style.background = "linear-gradient(135deg, #22c55e, #16a34a)";
+      showToast("Đã copy key vào clipboard!", "success");
+      setTimeout(() => {
+        els.copyIcon.textContent = "📋";
+        els.copyText.textContent = "COPY KEY";
+        els.copyBtn.style.background = "";
+      }, 2000);
     } else {
-      // Không copy được → chọn toàn bộ key để người dùng tự copy
+      showToast("Không copy được — hãy chọn key thủ công", "error");
+      // Select text for manual copy
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(els.keyText);
+        const sel = window.getSelection();
+        sel.removeAllRanges();
+        sel.addRange(range);
+      } catch (e) {}
+    }
+  }
+
+  // ========== TIMER ==========
+  function updateTimer() {
+    if (!expiresAt || expiresAt <= 0) {
+      els.timerBox.classList.add("hidden");
+      return;
+    }
+
+    const now = Math.floor(Date.now() / 1000);
+    const remaining = expiresAt - now;
+
+    if (remaining <= 0) {
+      if (!isExpired) {
+        isExpired = true;
+        els.keyText.classList.add("expired");
+        els.keyHint.textContent = "⚠ Key đã hết hạn";
+        els.copyBtn.disabled = true;
+        els.copyIcon.textContent = "❌";
+        els.copyText.textContent = "HẾT HẠN";
+        els.timerValue.textContent = "00:00";
+        els.timerValue.className = "timer-value expired";
+        showStatus("⚠ Key đã hết hạn. Vui lòng tạo key mới qua Link4M.", "error");
+      }
+      return;
+    }
+
+    els.timerValue.textContent = formatTime(remaining);
+
+    if (remaining <= 60) {
+      els.timerValue.className = "timer-value urgent";
+    } else if (remaining <= 180) {
+      els.timerValue.className = "timer-value";
+      els.timerValue.style.color = "var(--gold)";
+    } else {
+      els.timerValue.className = "timer-value";
+      els.timerValue.style.color = "";
+    }
+  }
+
+  function startTimer() {
+    if (timerInterval) clearInterval(timerInterval);
+    updateTimer();
+    timerInterval = setInterval(updateTimer, 1000);
+  }
+
+  // ========== INIT ==========
+  function init() {
+    // Missing key
+    if (!keyParam) {
+      els.keyText.textContent = "— KHÔNG CÓ KEY —";
+      els.keyHint.textContent = "URL thiếu tham số ?key=";
+      els.copyBtn.disabled = true;
+      els.timerBox.classList.add("hidden");
+      showStatus("❌ URL không hợp lệ. Hãy quay lại Link4M và lấy key mới.", "error");
+      return;
+    }
+
+    // Invalid key format
+    const normalized = normalizeKey(keyParam);
+    if (!isValidKey(normalized)) {
+      els.keyText.textContent = normalized || "— KHÔNG CÓ KEY —";
+      els.keyHint.textContent = "Key không đúng định dạng FREETKL-XXXX-XXXX";
+      els.copyBtn.disabled = true;
+      showStatus("⚠ Key không đúng định dạng. Kiểm tra lại link từ Link4M.", "warning");
+      return;
+    }
+
+    // Valid key
+    currentKey = normalized;
+    els.keyText.textContent = formatKey(normalized);
+
+    // Expires check
+    if (expiresParam) {
+      const exp = parseInt(expiresParam, 10);
+      if (!isNaN(exp) && exp > 0) {
+        expiresAt = exp;
+        const now = Math.floor(Date.now() / 1000);
+        if (expiresAt <= now) {
+          isExpired = true;
+          els.keyText.classList.add("expired");
+          els.keyHint.textContent = "⚠ Key đã hết hạn";
+          els.copyBtn.disabled = true;
+          els.copyIcon.textContent = "❌";
+          els.copyText.textContent = "HẾT HẠN";
+          showStatus("⚠ Key này đã hết hạn. Vui lòng tạo key mới.", "error");
+          els.timerValue.textContent = "00:00";
+          els.timerValue.className = "timer-value expired";
+        } else {
+          startTimer();
+        }
+      } else {
+        els.timerBox.classList.add("hidden");
+      }
+    } else {
+      els.timerBox.classList.add("hidden");
+    }
+
+    // Success status
+    if (!isExpired) {
+      showStatus("✓ Key hợp lệ — hãy copy và dán vào hub", "success");
+    }
+  }
+
+  // ========== EVENTS ==========
+  els.copyBtn.addEventListener("click", handleCopy);
+
+  els.keybox.addEventListener("click", function() {
+    if (isExpired) return;
+    // Select text for easy manual copy
+    try {
       const range = document.createRange();
-      range.selectNodeContents(keyText);
+      range.selectNodeContents(els.keyText);
       const sel = window.getSelection();
       sel.removeAllRanges();
       sel.addRange(range);
-      showToast("Không tự copy được — Key đã được bôi đen, hãy nhấn giữ để copy.", "err");
-    }
-  }
-  copyBtn.addEventListener("click", copyKey);
+    } catch (e) {}
+  });
 
-  /* ====== CANVAS HẠT SÁNG ====== */
-  const canvas = document.getElementById("bgCanvas");
-  const ctx = canvas.getContext("2d");
-  let particles = [];
-  let W = 0, H = 0, DPR = 1;
-
-  function resize(){
-    DPR = Math.min(window.devicePixelRatio || 1, 2);
-    W = window.innerWidth;
-    H = window.innerHeight;
-    canvas.width = W * DPR;
-    canvas.height = H * DPR;
-    canvas.style.width = W + "px";
-    canvas.style.height = H + "px";
-    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    initParticles();
-  }
-
-  function initParticles(){
-    const count = Math.max(28, Math.floor((W * H) / 22000));
-    particles = [];
-    for (let i = 0; i < count; i++){
-      particles.push({
-        x: Math.random() * W,
-        y: Math.random() * H,
-        r: Math.random() * 1.8 + 0.4,
-        vx: (Math.random() - 0.5) * 0.28,
-        vy: (Math.random() - 0.5) * 0.28,
-        color: Math.random() < 0.5 ? "0,229,255" : "168,85,247",
-        alpha: Math.random() * 0.5 + 0.25
-      });
-    }
-  }
-
-  function drawParticles(){
-    ctx.clearRect(0, 0, W, H);
-
-    // Vẽ hạt
-    for (const p of particles){
-      p.x += p.vx;
-      p.y += p.vy;
-      if (p.x < -10) p.x = W + 10;
-      if (p.x > W + 10) p.x = -10;
-      if (p.y < -10) p.y = H + 10;
-      if (p.y > H + 10) p.y = -10;
-
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(" + p.color + "," + p.alpha + ")";
-      ctx.shadowColor = "rgba(" + p.color + ",0.9)";
-      ctx.shadowBlur = 8;
-      ctx.fill();
-    }
-    ctx.shadowBlur = 0;
-
-    // Vẽ đường nối gần nhau tạo cảm giác mạng lưới
-    const maxDist = 110;
-    for (let i = 0; i < particles.length; i++){
-      for (let j = i + 1; j < particles.length; j++){
-        const a = particles[i], b = particles[j];
-        const dx = a.x - b.x, dy = a.y - b.y;
-        const dist = Math.sqrt(dx*dx + dy*dy);
-        if (dist < maxDist){
-          const alpha = (1 - dist / maxDist) * 0.12;
-          ctx.strokeStyle = "rgba(0,229,255," + alpha + ")";
-          ctx.lineWidth = 0.6;
-          ctx.beginPath();
-          ctx.moveTo(a.x, a.y);
-          ctx.lineTo(b.x, b.y);
-          ctx.stroke();
-        }
+  els.refreshBtn.addEventListener("click", function() {
+    if (expiresAt) {
+      updateTimer();
+      if (!isExpired) {
+        showToast("Đã làm mới thời gian", "success");
       }
+    } else {
+      showToast("Key không có thời hạn", "");
     }
-    requestAnimationFrame(drawParticles);
-  }
+  });
 
-  window.addEventListener("resize", resize);
-  resize();
-  drawParticles();
+  // ========== GO ==========
+  init();
 
-  /* ====== BẮT ĐẦU GIẢI MÃ KEY ====== */
-  // Trì hoãn nhẹ 350ms để người dùng thấy hiệu ứng card hiện lên
-  setTimeout(()=>{
-    scrambleTo(rawKey);
-  }, 350);
-
+  // Cleanup on unload
+  window.addEventListener("beforeunload", function() {
+    if (timerInterval) clearInterval(timerInterval);
+  });
 })();
 </script>
 </body>
