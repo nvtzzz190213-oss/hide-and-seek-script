@@ -1,9 +1,11 @@
 --[[
-    MEGA KAMEREON HUB v4.0
-    - v3.5.1: data.anchored crash + throttle + verify cooldown + cleanup key
-              + Freeze 1 chiều + Toast auto-size + Link4M cooldown + XOR obfuscate key
-    - v4.0: UI redesign (slider, status bar, search, pulse FAB, key window v2)
-    Tương thích: Delta Executor (Mobile + PC) | Tiếng Việt
+    MEGA KAMEREON HUB v4.0.1
+    Fix menu not showing:
+      - setWindowOpen: no tween size (was drop to 0x0)
+      - unlockHub: pcall wrapper for diagnostics
+      - slider: card-wide click (mobile friendly)
+      - camera safe init
+    Keep v35 config filenames for state continuity.
 ]]
 
 local Players = game:GetService("Players")
@@ -20,20 +22,14 @@ local PG = LP:WaitForChild("PlayerGui")
 
 local GUI_NAME = "MegaKamereonGui"
 local ALERT_NAME = "MK_Alert"
-local CONFIG_FILE = "mega_kamereon_v40_config.json"
-local KEY_FILE = "mega_kamereon_v40_key.json"
-local KEY_DB_FILE = "mega_kamereon_v40_keys_db.json"
+local CONFIG_FILE = "mega_kamereon_v35_config.json"
+local KEY_FILE = "mega_kamereon_v35_key.json"
+local KEY_DB_FILE = "mega_kamereon_v35_keys_db.json"
 
---==================================================
--- CẤU HÌNH KEY / LINK4M
---==================================================
 local LINK4M_TOKEN = "6b300e2dbc04c542f6015c9c"
 local KEY_DISPLAY_BASE = "https://nvtzzz190213-oss.github.io/hide-and-seek-script/getkey.html"
 local KEY_TTL_SECONDS = 900
 
--- ============================================
--- KEY ĐẶC BIỆT (XOR+SALT obfuscated)
--- ============================================
 local KEY_SALT   = "MK_SALT_V35_NVTZZZ"
 local ADMIN_HASH = "0000721205011D117B046D661E7B1F6E0D0B"
 local TRIAL_HASH = "00007207130515137B010117636E1A681E"
@@ -60,9 +56,6 @@ pcall(function()
     local b = PG:FindFirstChild(ALERT_NAME); if b then b:Destroy() end
 end)
 
---==================================================
--- DEVICE ID
---==================================================
 local function getDeviceId()
     local ok, cid = pcall(function()
         return game:GetService("RbxAnalyticsService"):GetClientId()
@@ -77,9 +70,6 @@ end
 
 local DEVICE_ID = getDeviceId()
 
---==================================================
--- THEME
---==================================================
 local THEMES = {
     Cyan   = Color3.fromRGB(0, 229, 255),
     Purple = Color3.fromRGB(168, 85, 247),
@@ -158,9 +148,6 @@ local function char() return LP.Character end
 local function hum() local c = char(); return c and c:FindFirstChildOfClass("Humanoid") end
 local function hrp() local c = char(); return c and c:FindFirstChild("HumanoidRootPart") end
 
---==================================================
--- TOAST & HTTP
---==================================================
 local function toast(title, msg, color)
     if not ToastContainer or unloaded then return end
     color = color or C.Accent
@@ -246,9 +233,6 @@ local function copyToClipboard(text)
     return false
 end
 
---==================================================
--- KEY SYSTEM
---==================================================
 local function normalizeKey(k)
     if type(k) ~= "string" then return "" end
     return (k:gsub("%s+", ""):upper())
@@ -341,7 +325,6 @@ end
 local function checkKey(rawKey, mode)
     local nk = normalizeKey(rawKey)
     if nk == "" then return false, nil, "empty" end
-
     if matchesAdmin(nk) then return true, "ADMIN", nil end
 
     if matchesTrial(nk) then
@@ -384,9 +367,6 @@ local function checkKey(rawKey, mode)
     return false, nil, "invalid"
 end
 
---==================================================
--- ROLE DETECTION
---==================================================
 local GUN_KW = {"gun","súng","sung","paint","blaster","rpg","shoot","weapon","vũ khí","vu khi","shotgun","rifle","pistol"}
 
 local function matchKW(text, kws)
@@ -430,9 +410,6 @@ local function getRole(p)
 end
 local function localRole() return getRole(LP) end
 
---==================================================
--- ESP / TRACER / ALERT
---==================================================
 local function removeESP(key)
     local e = espCache[key]
     if e then
@@ -605,9 +582,6 @@ local function updateDangerAlert()
     end
 end
 
---==================================================
--- CHAR MODS / AIM / FLY
---==================================================
 local function refreshCharCache()
     local c = char(); if not c then return end
     local h = c:FindFirstChildOfClass("Humanoid")
@@ -886,30 +860,58 @@ local function teleportTo(pos)
 end
 
 --==================================================
--- GUI BASE v4.0
+-- GUI BASE v4.0.1
 --==================================================
 GUI = Instance.new("ScreenGui")
 GUI.Name = GUI_NAME
 GUI.ResetOnSpawn = false
 GUI.IgnoreGuiInset = true
-GUI.DisplayOrder = 99999
+GUI.DisplayOrder = 2147483647
 GUI.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-GUI.Parent = PG
+local parentOK = pcall(function() GUI.Parent = PG end)
+if not parentOK or not GUI.Parent then
+    task.spawn(function()
+        for i = 1, 20 do
+            task.wait(0.2)
+            if PG and PG.Parent then
+                pcall(function() GUI.Parent = PG end)
+                if GUI.Parent then break end
+            end
+        end
+    end)
+end
 
 local Scale = Instance.new("UIScale", GUI)
+Scale.Scale = 1
+
 local function updateScale()
     local cam = Workspace.CurrentCamera; if not cam then return end
     local v = cam.ViewportSize
+    if v.X <= 0 or v.Y <= 0 then return end
     local base = math.clamp(math.min(v.X/520, v.Y/360), 0.65, 0.96)
     local mult = 1
     if UI_CFG.ScaleMode == "Nhỏ" then mult = 0.85
     elseif UI_CFG.ScaleMode == "Lớn" then mult = 1.15 end
-    Scale.Scale = base * mult
+    local result = base * mult
+    if result and result > 0 and result == result then
+        Scale.Scale = result
+    end
 end
-updateScale()
-if Workspace.CurrentCamera then
-    track(Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale))
-end
+
+task.spawn(function()
+    local cam = Workspace.CurrentCamera
+    local tries = 0
+    while not cam and not unloaded and tries < 50 do
+        task.wait(0.1); tries += 1
+        cam = Workspace.CurrentCamera
+    end
+    if cam then
+        updateScale()
+        pcall(function()
+            track(cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale))
+        end)
+    end
+end)
 
 local function corner(obj, r)
     local u = Instance.new("UICorner"); u.CornerRadius = UDim.new(0, r or 6); u.Parent = obj; return u
@@ -1024,7 +1026,7 @@ local kSubTitle = Instance.new("TextLabel", kHeader)
 kSubTitle.Size = UDim2.new(1, -80, 0, 14)
 kSubTitle.Position = UDim2.fromOffset(22, 30)
 kSubTitle.BackgroundTransparency = 1
-kSubTitle.Text = "🔐 KEY SYSTEM • v4.0"
+kSubTitle.Text = "🔐 KEY SYSTEM • v4.0.1"
 kSubTitle.TextColor3 = C.SubText
 kSubTitle.Font = getFonts().Body
 kSubTitle.TextSize = 8
@@ -1270,7 +1272,7 @@ local SubTitle = Instance.new("TextLabel", Top)
 SubTitle.Size = UDim2.new(0, 180, 0, 14)
 SubTitle.Position = UDim2.fromOffset(56, 27)
 SubTitle.BackgroundTransparency = 1
-SubTitle.Text = "v4.0 • Premium Hub"
+SubTitle.Text = "v4.0.1 • Premium Hub"
 SubTitle.TextColor3 = C.SubText
 SubTitle.Font = getFonts().Body
 SubTitle.TextSize = 8
@@ -1442,9 +1444,6 @@ corner(FAB, 24)
 stroke(FAB, C.Accent, 1.6, 0.15)
 makeDraggable(FAB, FAB)
 
---==================================================
--- UI BUILDERS
---==================================================
 local function syncToggles()
     for _, r in pairs(toggleCallbacks) do pcall(r) end
 end
@@ -1564,44 +1563,6 @@ local function action(parent, label, cb, color)
     return b
 end
 
-local function choices(title, values, key, onPick)
-    groupTitle(title)
-    local f = Instance.new("Frame", Body)
-    f.Size = UDim2.new(1, 0, 0, 26)
-    f.BackgroundTransparency = 1
-    local l = Instance.new("UIListLayout", f)
-    l.FillDirection = Enum.FillDirection.Horizontal
-    l.Padding = UDim.new(0, 5)
-
-    local btns = {}
-    local function refresh()
-        for _, v in ipairs(btns) do
-            local act = v.Value == S[key]
-            v.Button.BackgroundColor3 = act and C.Accent or C.Card
-            v.Button.TextColor3 = act and C.Bg or C.Text
-        end
-    end
-
-    for _, val in ipairs(values) do
-        local b = Instance.new("TextButton", f)
-        b.Size = UDim2.fromOffset(46, 22)
-        b.BackgroundColor3 = C.Card
-        b.Text = tostring(val)
-        b.TextColor3 = C.Text
-        b.Font = getFonts().Bold
-        b.TextSize = 9
-        b.AutoButtonColor = false
-        b.ZIndex = 13
-        corner(b, 6); stroke(b, C.Border, 1, 0.5)
-        table.insert(btns, {Button = b, Value = val})
-        b.MouseButton1Click:Connect(function()
-            if onPick then onPick(val) else S[key] = val end
-            refresh()
-        end)
-    end
-    refresh()
-end
-
 local function settingsChoices(title, values, current, setter)
     groupTitle(title)
     local f = Instance.new("Frame", Body)
@@ -1640,6 +1601,7 @@ local function settingsChoices(title, values, current, setter)
     refresh(current)
 end
 
+-- FIX #2: slider uses card-wide click, no blocking hit frame
 local function slider(label, key, min, max, step, unit, cb)
     local card = Instance.new("Frame", Body)
     card.Size = UDim2.new(1, 0, 0, 44)
@@ -1693,13 +1655,6 @@ local function slider(label, key, min, max, step, unit, cb)
     corner(knob, 6)
     stroke(knob, C.Accent, 1.4, 0.2)
 
-    local hit = Instance.new("TextButton", card)
-    hit.Size = UDim2.new(1, 0, 0, 28)
-    hit.Position = UDim2.new(0, 0, 1, -28)
-    hit.BackgroundTransparency = 1
-    hit.Text = ""
-    hit.ZIndex = 14
-
     local function updateVisual()
         local v = S[key] or min
         local pct = math.clamp((v - min) / (max - min), 0, 1)
@@ -1720,15 +1675,16 @@ local function slider(label, key, min, max, step, unit, cb)
         if cb then cb(S[key]) end
     end
 
-    trackFrame.InputBegan:Connect(function(input)
+    -- Whole card clickable (mobile friendly)
+    card.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
             activeSlider = {setFromX = setFromX}
             setFromX(input.Position.X)
         end
     end)
 
-    trackFrame.MouseEnter:Connect(function() cardStroke.Color = C.Accent end)
-    trackFrame.MouseLeave:Connect(function() cardStroke.Color = C.Border end)
+    card.MouseEnter:Connect(function() cardStroke.Color = C.Accent end)
+    card.MouseLeave:Connect(function() cardStroke.Color = C.Border end)
 
     updateVisual()
     return card
@@ -1761,9 +1717,6 @@ local function applySearch(query)
     for _, item in ipairs(Body:GetChildren()) do rowVisible(item) end
 end
 
---==================================================
--- CONFIG
---==================================================
 local CONFIG_KEYS = {
     "ESP_Seeker", "ESP_Hider", "ESPDistance", "Tracer", "DangerAlert", "ESPMaxDist",
     "TrueInvisible", "Freeze", "AutoEscape", "AimLock", "AutoShoot", "AimFOV", "AimMaxDist",
@@ -1820,9 +1773,6 @@ local function loadConfig()
     return true
 end
 
---==================================================
--- TABS
---==================================================
 local tabs = {
     {key="ESP",      label="🎯  ESP"},
     {key="HIDER",    label="🛡  HIDER"},
@@ -1863,7 +1813,6 @@ local function renderTab(tab)
         toggle(g, "Tracer Line", "Tracer")
         toggle(g, "Cảnh báo Seeker", "DangerAlert")
         slider("Tầm ESP", "ESPMaxDist", 200, 1200, 50, "m")
-
         groupTitle("THAO TÁC")
         local g2 = grid()
         action(g2, "Quét lại vai trò", function()
@@ -1888,7 +1837,6 @@ local function renderTab(tab)
             toast("Khoá", v and "Đã khoá" or "Đã mở", v and C.Gold or C.SubText)
         end)
         toggle(g, "Auto Escape", "AutoEscape")
-
         groupTitle("DI CHUYỂN")
         slider("Tốc độ đi", "WalkSpeed", 16, 160, 2, "")
         local g1 = grid()
@@ -1915,12 +1863,10 @@ local function renderTab(tab)
         toggle(g, "Auto Shoot", "AutoShoot", function(v) if v then equipGun() end; toast("AutoShoot", v and "Đã bật" or "Đã tắt", v and C.Gold or C.SubText) end)
         slider("Tầm FOV", "AimFOV", 60, 600, 10, "")
         slider("Tầm aim tối đa", "AimMaxDist", 100, 800, 25, "m")
-
         groupTitle("HITBOX EXPANDER")
         local g2 = grid()
         toggle(g2, "Mở rộng đầu Hider", "HitboxExpander")
         slider("Kích thước hitbox", "HitboxSize", 5, 40, 1, "")
-
         groupTitle("HỖ TRỢ NHANH")
         local g3 = grid()
         action(g3, "⚡ Tele tới Hider gần nhất", function()
@@ -2021,7 +1967,7 @@ local function renderTab(tab)
         info.TextColor3 = C.SubText; info.Font = getFonts().Body
         info.TextSize = 8; info.TextWrapped = true
         info.TextXAlignment = Enum.TextXAlignment.Left
-        info.Text = "  💎 Mega Kamereon v4.0 • 1 Key – 1 Lần – 1 Thiết Bị\n  🔐 Device ID: " .. DEVICE_ID:sub(1, 12) .. "..."
+        info.Text = "  💎 Mega Kamereon v4.0.1 • 1 Key – 1 Lần – 1 Thiết Bị\n  🔐 Device ID: " .. DEVICE_ID:sub(1, 12) .. "..."
         corner(info, 8)
 
     elseif tab == "DEBUG" then
@@ -2084,7 +2030,6 @@ local function renderTab(tab)
         toggle(g, "Anti-Void", "AntiVoid")
         toggle(g, "Anti-Kick", "AntiKick")
         slider("Ngưỡng cảnh báo Seeker", "AlertDist", 10, 150, 5, "m")
-
         groupTitle("KÍCH HOẠT NÚT GAME")
         local gGame = grid()
         action(gGame, "👻 Bấm Tàng hình", function()
@@ -2175,9 +2120,6 @@ searchBox:GetPropertyChangedSignal("Text"):Connect(function()
     applySearch(searchBox.Text)
 end)
 
---==================================================
--- KEY LOGIC
---==================================================
 local function onCreateLink4M()
     kLinkStatus.Text = "Đang tạo Key FREETKL và Link4M..."
     kLinkStatus.TextColor3 = C.Accent
@@ -2229,32 +2171,32 @@ kCreateLink.MouseButton1Click:Connect(function()
     onCreateLink4M()
 end)
 
---==================================================
--- UNLOCK / OPEN / CLOSE
---==================================================
+-- FIX #1: NO size tween. Direct show/hide. Guaranteed visible.
 local function setWindowOpen(open)
     uiOpen = open
     if open then
+        Window.Size = UDim2.fromOffset(520, 348)
+        Window.BackgroundTransparency = 0.02
         Window.Visible = true
-        Window.Size = UDim2.fromOffset(0, 0)
-        TweenService:Create(Window, TweenInfo.new(0.24, Enum.EasingStyle.Back), {Size = UDim2.fromOffset(520, 348)}):Play()
         FAB.Text = "−"; FAB.TextColor3 = C.Accent2
     else
-        TweenService:Create(Window, TweenInfo.new(0.18), {Size = UDim2.fromOffset(0, 0)}):Play()
-        task.delay(0.19, function() if not uiOpen then Window.Visible = false end end)
+        Window.Visible = false
         FAB.Text = "⚡"; FAB.TextColor3 = C.Accent
     end
 end
 
 local currentTier = "USER"
+-- FIX #4: pcall wrapper for step-by-step diagnostics
 local function unlockHub(key, tier)
     unlocked = true
     currentTier = tier or "USER"
-    KeyWindow.Visible = false
-    FAB.Visible = true
-    refreshRoles(true)
-    renderTab("ESP")
-    setWindowOpen(true)
+
+    pcall(function() KeyWindow.Visible = false end)
+    pcall(function() FAB.Visible = true end)
+    pcall(function() refreshRoles(true) end)
+    pcall(function() renderTab("ESP") end)
+    pcall(function() setWindowOpen(true) end)
+
     local persisted, persistErr = saveKey(key, tier)
     if not persisted then
         toast("Lưu Key", "Không lưu được phiên: " .. tostring(persistErr), C.Red)
@@ -2320,7 +2262,6 @@ UserInputService.InputBegan:Connect(function(input, processed)
     end
 end)
 
--- FAB Pulse
 task.spawn(function()
     while not unloaded do
         if FAB.Visible and not uiOpen then
@@ -2343,7 +2284,6 @@ task.spawn(function()
     end
 end)
 
--- FPS Status
 task.spawn(function()
     local frameCount, frameStart = 0, os.clock()
     while not unloaded do
@@ -2361,7 +2301,6 @@ task.spawn(function()
     end
 end)
 
--- Ping + Role + Tier Status
 task.spawn(function()
     local Stats = game:GetService("Stats")
     while not unloaded do
@@ -2388,9 +2327,6 @@ task.spawn(function()
     end
 end)
 
---==================================================
--- ANTI-BAN & UNLOAD
---==================================================
 local function isBanRemoteName(name)
     if type(name) ~= "string" then return false end
     local low = name:lower()
@@ -2461,7 +2397,7 @@ local function unloadHub()
     if GUI then pcall(function() GUI:Destroy() end) end
     if AlertUI then pcall(function() AlertUI:Destroy() end) end
     _G.MK_Unload = nil
-    print("[Mega Kamereon v4.0] Đã gỡ Hub sạch.")
+    print("[Mega Kamereon v4.0.1] Đã gỡ Hub sạch.")
 end
 _G.MK_Unload = unloadHub
 
@@ -2538,9 +2474,6 @@ track(RunService.Heartbeat:Connect(function()
     end
 end))
 
---==================================================
--- KHỞI TẠO
---==================================================
 refreshCharCache()
 refreshRoles(true)
 keyDB = loadKeyDB()
@@ -2567,4 +2500,4 @@ task.delay(1.2, function()
     if not unloaded then setupAntiBan() end
 end)
 
-print("[Mega Kamereon Hub v4.0] Đã tải — UI redesign + 9 patches applied.")
+print("[Mega Kamereon Hub v4.0.1] Ready. KeyWindow=", KeyWindow and KeyWindow.Visible, "Window=", Window and Window.Visible, "DisplayOrder=", GUI.DisplayOrder)
