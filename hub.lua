@@ -1,7 +1,12 @@
 --[[
-    MEGA KAMEREON HUB v3.6
-    Fix: Freeze bug + Toast animation + PlayerRemoving + Rate limit Link4M + no-file-IO fallback
-    Tương thích: Delta Executor (Mobile + PC) | Tiếng Việt
+    FIND THE ANOMALY HUB v1.0 — Rick X Coda
+    Features: Full Glass UI (MEGA KAMEREON style) + Anomaly Detection Engine
+    - 15 loại tell có thể bật/tắt riêng
+    - ESP cho Passengers (Player + NPC)
+    - AimLock / AutoShoot / AutoScan / AutoQueue
+    - Config save/load, Theme, Font, Glass mode
+    - Debug list hiển thị từng tell match
+    ⚠️ Client-side script — việc dùng exploit vi phạm ToS Roblox. Tự chịu rủi ro.
 ]]
 
 local Players = game:GetService("Players")
@@ -9,90 +14,45 @@ local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
-local Lighting = game:GetService("Lighting")
-local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local HttpService = game:GetService("HttpService")
 
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
-local GUI_NAME = "MegaKamereonGui"
-local ALERT_NAME = "MK_Alert"
-local CONFIG_FILE = "mega_kamereon_v36_config.json"
-local KEY_FILE = "mega_kamereon_v36_key.json"
-local KEY_DB_FILE = "mega_kamereon_v36_keys_db.json"
+local GUI_NAME = "FTA_Hub_Gui"
+local CONFIG_FILE = "fta_hub_config.json"
 
-_G.MK_DEBUG = _G.MK_DEBUG or false
-local function log(...) if _G.MK_DEBUG then print("[MK] ", ...) end end
+_G.FTA_DEBUG = _G.FTA_DEBUG or false
+local function log(...) if _G.FTA_DEBUG then print("[FTA] ", ...) end end
 
 local HAS_FILE_IO = (type(writefile) == "function" and type(readfile) == "function")
 
---==================================================
--- CẤU HÌNH KEY / LINK4M
---==================================================
-local LINK4M_TOKEN = "6b300e2dbc04c542f6015c9c" -- ĐỔI TOKEN MỚI NẾU ĐÃ RESET
-local KEY_DISPLAY_BASE = "https://nvtzzz190213-oss.github.io/hide-and-seek-script/getkey.html"
-local KEY_TTL_SECONDS = 900 -- 15 phút
-
--- ⚠️ KEY ĐẶC BIỆT: ĐỔI 2 GIÁ TRỊ NÀY TRƯỚC KHI PHÁT HÀNH (KHÔNG public trong forum)
--- ADMIN: không hết hạn; TRIAL: hết hạn sau 24 giờ kể từ lần kích hoạt đầu tiên.
--- ⚠️ CẢNH BÁO: Đây là client-side, bất kỳ ai đọc script đều biết key.
---    Muốn key thực sự có giá trị → phải xác thực phía server.
-local ADMIN_KEY = "MK-ADMIN-7X9P-K4WQ"
-local TRIAL_KEY = "MK-TRIAL-24H-8N2D"
-local TRIAL_TTL_SECONDS = 24 * 60 * 60
-
-local FALLBACK_KEYS = {}
-
 -- Gỡ bản cũ
 pcall(function()
-    if type(_G.MK_Unload) == "function" then _G.MK_Unload() end
+    if type(_G.FTA_Unload) == "function" then _G.FTA_Unload() end
 end)
 pcall(function()
     local a = PG:FindFirstChild(GUI_NAME); if a then a:Destroy() end
-    local b = PG:FindFirstChild(ALERT_NAME); if b then b:Destroy() end
 end)
 
 --==================================================
--- DEVICE ID (HWID LOCK)
---==================================================
-local function getDeviceId()
-    local ok, cid = pcall(function()
-        return game:GetService("RbxAnalyticsService"):GetClientId()
-    end)
-    if ok and type(cid) == "string" and #cid >= 6 then
-        return cid
-    end
-    if type(gethwid) == "function" then
-        local ok2, hw = pcall(gethwid)
-        if ok2 and type(hw) == "string" and #hw >= 4 then
-            return hw
-        end
-    end
-    return "UID-" .. tostring(LP.UserId)
-end
-
-local DEVICE_ID = getDeviceId()
-
---==================================================
--- THEME ĐỘNG
+-- THEME
 --==================================================
 local THEMES = {
     Cyan   = Color3.fromRGB(0, 229, 255),
     Purple = Color3.fromRGB(168, 85, 247),
     Green  = Color3.fromRGB(34, 197, 94),
     Gold   = Color3.fromRGB(250, 204, 21),
-    Red    = Color3.fromRGB(239, 68, 68)
+    Red    = Color3.fromRGB(239, 68, 68),
 }
 
 local C = {
     Bg        = Color3.fromRGB(12, 14, 22),
     Panel     = Color3.fromRGB(17, 20, 32),
     Card      = Color3.fromRGB(25, 29, 45),
-    CardHover = Color3.fromRGB(33, 39, 60),
     Sidebar   = Color3.fromRGB(15, 18, 28),
     Border    = Color3.fromRGB(42, 50, 74),
-    Accent    = THEMES.Cyan,
+    Accent    = THEMES.Red,   -- theme mặc định: Red cho game horror
     Accent2   = THEMES.Purple,
     Green     = Color3.fromRGB(34, 197, 94),
     Red       = Color3.fromRGB(239, 68, 68),
@@ -100,25 +60,23 @@ local C = {
     Gold      = Color3.fromRGB(250, 204, 21),
     Text      = Color3.fromRGB(241, 245, 249),
     SubText   = Color3.fromRGB(148, 163, 184),
-    Gray      = Color3.fromRGB(190, 195, 205)
 }
 
 local UI_CFG = {
     ScaleMode = "Vừa",
-    ThemeName = "Cyan",
+    ThemeName = "Red",
     GlassMode = "Kính",
     FontMode  = "Gotham",
     ShowBanner = true,
     ShowAvatar = true,
-    ToggleKey  = "RightShift"
+    ToggleKey  = "RightShift",
 }
 
 local FONTS = {
     Gotham  = { Title = Enum.Font.GothamBlack, Body = Enum.Font.GothamMedium, Bold = Enum.Font.GothamBold },
     Fredoka = { Title = Enum.Font.FredokaOne,  Body = Enum.Font.Gotham,       Bold = Enum.Font.FredokaOne },
-    Code    = { Title = Enum.Font.Code,        Body = Enum.Font.Code,         Bold = Enum.Font.Code }
+    Code    = { Title = Enum.Font.Code,        Body = Enum.Font.Code,         Bold = Enum.Font.Code },
 }
-
 local function getFonts() return FONTS[UI_CFG.FontMode] or FONTS.Gotham end
 local function getGlassTransparency()
     if UI_CFG.GlassMode == "Đậm" then return 0.02
@@ -126,664 +84,625 @@ local function getGlassTransparency()
     else return 0.10 end
 end
 
+--==================================================
+-- STATE
+--==================================================
 local S = {
-    ESP_Seeker = true, ESP_Hider = true, ESPDistance = true, ESPMaxDist = 500,
-    Tracer = true, DangerAlert = true, AlertDist = 40,
-    TrueInvisible = false, Freeze = false, AutoEscape = false,
-    AimLock = false, AutoShoot = false, AimFOV = 150, AimMaxDist = 350,
-    HitboxExpander = false, HitboxSize = 16,
-    WalkEnabled = false, WalkSpeed = 32,
-    JumpEnabled = false, JumpPower = 85,
-    InfiniteJump = false, Noclip = false,
-    Fly = false, FlySpeed = 55,
-    BurstActive = false,
-    AntiAFK = true, AntiVoid = true, AntiKick = true,
-    BlockedCount = 0,
-    Logs = {}
+    -- ESP
+    ESP_Passengers = true,
+    ESP_Anomaly    = true,
+    ESP_Distance   = true,
+    ESP_Tracer     = true,
+    ESP_MaxDist    = 400,
+    ESP_Names      = true,
+    -- Detection tells (bật/tắt riêng)
+    Tell_LimbCount     = true,
+    Tell_HeadCount     = true,
+    Tell_ExtraParts    = true,
+    Tell_Transparent   = true,
+    Tell_NoShadow      = true,
+    Tell_WeirdMaterial = true,
+    Tell_WeirdColor    = true,
+    Tell_CustomFace    = true,
+    Tell_NoClothing    = true,
+    Tell_Floating      = true,
+    Tell_Anchored      = true,
+    Tell_WrongFacing   = true,
+    Tell_SpeedAbnormal = true,
+    Tell_ScaleAbnormal = true,
+    Tell_Duplicate     = true,
+    -- Threshold: số tell tối thiểu để flag anomaly
+    MinTellsRequired = 1,
+    -- Aim / Shoot
+    AimLock    = false,
+    AutoShoot  = false,
+    AimFOV     = 150,
+    AimMaxDist = 300,
+    AimSmooth  = 0.35,
+    -- Auto
+    AutoScan   = false,
+    AutoQueue  = false,
+    AutoReport = false,
+    -- Safety
+    AntiAFK    = true,
+    Blocked    = 0,
 }
+local UNLOADED, UI_OPEN = false, false
 
+--==================================================
+-- UTIL
+--==================================================
 local connections = {}
-local function track(conn) table.insert(connections, conn); return conn end
+local function track(c) table.insert(connections, c); return c end
 
-local espCache, tracerLines, charParts, origPartData, stealthHidden, origHeadSizes = {}, {}, {}, {}, {}, {}
-local lastSafeCFrame, burstEnd, lastSafeCheck = nil, 0, 0
-local originalHumanoidData = nil
-local panicMode, unloaded, antiBanHooked = false, false, false
-local flyBV, flyBG, debugRefreshId = nil, nil, 0
-local keyDB = {}
-local unlocked, uiOpen = false, false
-
-local GUI, AlertUI, AlertLabel, alertEdges, Window, Body, FAB, ToastContainer
-local KeyWindow, RoleBadge, ActiveIndicator, Banner, Avatar
-local toggleCallbacks = {}
-local keyRNG = Random.new(os.time() + math.floor(os.clock() * 1000))
-
-local function char() return LP.Character end
-local function hum() local c = char(); return c and c:FindFirstChildOfClass("Humanoid") end
-local function hrp() local c = char(); return c and c:FindFirstChild("HumanoidRootPart") end
+local function getChar() return LP.Character end
+local function getHum() local c = getChar(); return c and c:FindFirstChildOfClass("Humanoid") end
+local function getHRP() local c = getChar(); return c and c:FindFirstChild("HumanoidRootPart") end
 
 --==================================================
--- TOAST & HTTP
+-- ENTITY SCANNER (Player + NPC)
 --==================================================
-local function toast(title, msg, color)
-    if not ToastContainer or unloaded then return end
-    color = color or C.Accent
-    local f = getFonts()
+-- entities: [model] = { name, char, root, hum, isPlayer, player, lastAnalyze }
+local entities = {}
+local lastEntityScan = 0
 
-    -- Outer wrapper: được UIListLayout quản lý vị trí + clip animation
-    local outer = Instance.new("Frame")
-    outer.Size = UDim2.new(1, 0, 0, 42)
-    outer.BackgroundTransparency = 1
-    outer.ClipsDescendants = true
-    outer.ZIndex = 200
-    outer.Parent = ToastContainer
-
-    -- Inner frame: animate vị trí bên trong outer
-    local frame = Instance.new("Frame", outer)
-    frame.Size = UDim2.new(1, -16, 1, 0)
-    frame.Position = UDim2.new(0, 8, 0, 0)
-    frame.BackgroundColor3 = C.Panel
-    frame.BackgroundTransparency = 0.06
-    frame.ZIndex = 200
-    Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
-    local st = Instance.new("UIStroke", frame)
-    st.Color = color; st.Thickness = 1.2; st.Transparency = 0.25
-
-    local bar = Instance.new("Frame", frame)
-    bar.Size = UDim2.new(0, 3, 1, -14)
-    bar.Position = UDim2.new(0, 7, 0, 7)
-    bar.BackgroundColor3 = color; bar.BorderSizePixel = 0
-    Instance.new("UICorner", bar).CornerRadius = UDim.new(1, 0)
-
-    local t1 = Instance.new("TextLabel", frame)
-    t1.BackgroundTransparency = 1
-    t1.Position = UDim2.new(0, 17, 0, 4)
-    t1.Size = UDim2.new(1, -22, 0, 16)
-    t1.Text = title; t1.TextColor3 = C.Text
-    t1.Font = f.Bold; t1.TextSize = 11
-    t1.TextXAlignment = Enum.TextXAlignment.Left
-
-    local t2 = Instance.new("TextLabel", frame)
-    t2.BackgroundTransparency = 1
-    t2.Position = UDim2.new(0, 17, 0, 20)
-    t2.Size = UDim2.new(1, -22, 0, 16)
-    t2.Text = msg; t2.TextColor3 = C.SubText
-    t2.Font = f.Body; t2.TextSize = 9
-    t2.TextXAlignment = Enum.TextXAlignment.Left
-
-    -- Slide in: từ trên xuống (y = -42 → 0) bên trong outer
-    frame.Position = UDim2.new(0, 8, 0, -42)
-    TweenService:Create(frame, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-        Position = UDim2.new(0, 8, 0, 0)
-    }):Play()
-
-    task.delay(2.6, function()
-        if not frame.Parent then return end
-        TweenService:Create(frame, TweenInfo.new(0.22), {
-            Position = UDim2.new(0, 8, 0, 42),
-            BackgroundTransparency = 1
-        }):Play()
-        task.wait(0.22)
-        outer:Destroy()
-    end)
+local function classifyModel(model)
+    local hum = model:FindFirstChildOfClass("Humanoid")
+    local root = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
+    if not hum or not root then return nil end
+    -- Bỏ qua chính mình
+    if model == LP.Character then return nil end
+    local pl = Players:GetPlayerFromCharacter(model)
+    return {
+        model = model,
+        hum = hum,
+        root = root,
+        isPlayer = pl ~= nil,
+        player = pl,
+        name = pl and pl.DisplayName or model.Name,
+    }
 end
 
-local function urlEncode(s)
-    return (tostring(s):gsub("([^%w%-_%.~])", function(c)
-        return string.format("%%%02X", string.byte(c))
-    end))
-end
+local function refreshEntityList()
+    local now = os.clock()
+    if now - lastEntityScan < 1.0 then return end
+    lastEntityScan = now
 
-local function httpGetRaw(url)
-    if type(request) == "function" then
-        local ok, resp = pcall(function()
-            return request({ Url = url, Method = "GET", Headers = { ["User-Agent"] = "Mozilla/5.0" } })
-        end)
-        if ok and resp and type(resp.Body) == "string" then return resp.Body end
-    end
-    if type(http_request) == "function" then
-        local ok, resp = pcall(function() return http_request({ Url = url, Method = "GET" }) end)
-        if ok and resp and type(resp.Body) == "string" then return resp.Body end
-    end
-    if type(syn) == "table" and type(syn.request) == "function" then
-        local ok, resp = pcall(function() return syn.request({ Url = url, Method = "GET" }) end)
-        if ok and resp and type(resp.Body) == "string" then return resp.Body end
-    end
-    if type(game.HttpGet) == "function" then
-        local ok, body = pcall(function() return game:HttpGet(url, true) end)
-        if ok and type(body) == "string" then return body end
-    end
-    return nil
-end
-
-local function copyToClipboard(text)
-    if type(setclipboard) == "function" then return pcall(setclipboard, text) end
-    if type(toclipboard) == "function" then return pcall(toclipboard, text) end
-    if type(set_clipboard) == "function" then return pcall(set_clipboard, text) end
-    return false
-end
-
---==================================================
--- KEY SYSTEM 1 LẦN 1 THIẾT BỊ
---==================================================
-local function normalizeKey(k)
-    if type(k) ~= "string" then return "" end
-    return (k:gsub("%s+", ""):upper())
-end
-
-local function genRandomKey()
-    local chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-    local function part4()
-        local s = ""
-        for i = 1, 4 do
-            local idx = keyRNG:NextInteger(1, #chars)
-            s = s .. chars:sub(idx, idx)
-        end
-        return s
-    end
-    return "FREETKL-" .. part4() .. "-" .. part4()
-end
-
-local function loadKeyDB()
-    if not HAS_FILE_IO then return {} end
-    local okE, exists = pcall(isfile, KEY_DB_FILE)
-    if not okE or not exists then return {} end
-    local okR, raw = pcall(readfile, KEY_DB_FILE)
-    if not okR or type(raw) ~= "string" then return {} end
-    local okD, data = pcall(function() return HttpService:JSONDecode(raw) end)
-    return (okD and type(data) == "table") and data or {}
-end
-
-local function writeJsonFile(path, value)
-    if not HAS_FILE_IO then return false, "Executor không hỗ trợ ghi file" end
-    local okEncode, encoded = pcall(function() return HttpService:JSONEncode(value) end)
-    if not okEncode then return false, "Không mã hoá được dữ liệu" end
-    local okWrite, writeErr = pcall(writefile, path, encoded)
-    if not okWrite then return false, tostring(writeErr) end
-    -- Đọc kiểm tra lại để tránh báo lưu thành công giả.
-    local okRead, check = pcall(readfile, path)
-    if not okRead or check ~= encoded then return false, "Không xác minh được file sau khi ghi" end
-    return true
-end
-
-local function saveKeyDB(db)
-    if not HAS_FILE_IO then return true end -- in-memory mode: coi như OK
-    return writeJsonFile(KEY_DB_FILE, db)
-end
-
-local function saveKey(k, tier)
-    local info = keyDB and keyDB[normalizeKey(k)] or {}
-    if not HAS_FILE_IO then return true end -- in-memory: bỏ qua persist
-    return writeJsonFile(KEY_FILE, {
-        key = normalizeKey(k),
-        device = DEVICE_ID,
-        tier = tier or info.tier or "USER",
-        expires = info.expires,
-        used = true,
-        savedAt = os.time()
-    })
-end
-
-local function clearSavedKey()
-    if not HAS_FILE_IO then return end
-    writeJsonFile(KEY_FILE, {})
-end
-
-local function loadSavedKey()
-    if not HAS_FILE_IO then return nil end
-    local okE, exists = pcall(isfile, KEY_FILE)
-    if not okE or not exists then return nil end
-    local okR, raw = pcall(readfile, KEY_FILE)
-    if not okR or type(raw) ~= "string" then return nil end
-    local okD, data = pcall(function() return HttpService:JSONDecode(raw) end)
-    if not okD or type(data) ~= "table" or type(data.key) ~= "string" or data.key == "" then return nil end
-    local nk = normalizeKey(data.key)
-    if data.device == DEVICE_ID and data.used == true then
-        if data.expires and tonumber(data.expires) and tonumber(data.expires) < os.time() then
-            clearSavedKey()
-            return nil
-        end
-        if not keyDB[nk] then
-            keyDB[nk] = {
-                tier = data.tier or "USER",
-                expires = tonumber(data.expires),
-                device = DEVICE_ID,
-                used = true,
-                usedAt = tonumber(data.savedAt) or os.time()
-            }
-            saveKeyDB(keyDB)
+    local newList = {}
+    -- 1. Player characters
+    for _, pl in ipairs(Players:GetPlayers()) do
+        if pl ~= LP and pl.Character then
+            local info = classifyModel(pl.Character)
+            if info then newList[pl.Character] = info end
         end
     end
-    return nk
-end
-
-local function createLink4M(longUrl)
-    local target = urlEncode(longUrl)
-    local apiUrl = ("https://link4m.co/api-shorten/v2?api=%s&url=%s"):format(LINK4M_TOKEN, target)
-    local raw = httpGetRaw(apiUrl)
-    if not raw then return nil, "Không kết nối được Link4M" end
-    local ok, data = pcall(function() return HttpService:JSONDecode(raw) end)
-    if not ok or type(data) ~= "table" then return nil, "Phản hồi lỗi" end
-    if data.status ~= "success" then return nil, data.message or "Link4M từ chối" end
-    return data.shortenedUrl, nil
-end
-
--- mode: "redeem" (dùng lần đầu) hoặc "session" (tự đăng nhập lại cùng máy)
-local function checkKey(rawKey, mode)
-    local nk = normalizeKey(rawKey)
-    if nk == "" then return false, nil, "empty" end
-
-    -- ADMIN KEY: quyền ADMIN, không hết hạn, không khóa thiết bị.
-    if nk == normalizeKey(ADMIN_KEY) then
-        return true, "ADMIN", nil
-    end
-
-    -- TRIAL KEY: 24 giờ kể từ lần kích hoạt đầu tiên, khóa 1 thiết bị.
-    if nk == normalizeKey(TRIAL_KEY) then
-        local info = keyDB[nk]
-        if not info then
-            if mode ~= "redeem" then return false, nil, "invalid" end
-            info = {
-                tier = "TRIAL",
-                expires = os.time() + TRIAL_TTL_SECONDS,
-                device = DEVICE_ID,
-                used = true,
-                usedAt = os.time()
-            }
-            keyDB[nk] = info
-            local saved = saveKeyDB(keyDB)
-            if not saved then
-                keyDB[nk] = nil
-                return false, nil, "storage"
-            end
-            return true, "TRIAL", nil
-        end
-
-        if tonumber(info.expires) and tonumber(info.expires) <= os.time() then
-            keyDB[nk] = nil
-            saveKeyDB(keyDB)
-            return false, nil, "expired"
-        end
-        if info.device and info.device ~= DEVICE_ID then
-            return false, nil, "device"
-        end
-        if mode == "session" and info.used then
-            return true, "TRIAL", nil
-        end
-        if mode == "redeem" and info.used then
-            return false, nil, "used"
-        end
-        return false, nil, "invalid"
-    end
-
-    if keyDB[nk] then
-        local info = keyDB[nk]
-        if info.expires and info.expires < os.time() then
-            keyDB[nk] = nil; saveKeyDB(keyDB)
-            return false, nil, "expired"
-        end
-        if info.device and info.device ~= DEVICE_ID then
-            return false, nil, "device"
-        end
-        if mode == "redeem" then
-            if info.used then return false, nil, "used" end
-            info.used = true
-            info.usedAt = os.time()
-            info.device = DEVICE_ID
-            keyDB[nk] = info
-            local saved = saveKeyDB(keyDB)
-            if not saved then
-                info.used = false
-                info.usedAt = nil
-                keyDB[nk] = info
-                return false, nil, "storage"
-            end
-            return true, info.tier or "USER", nil
-        else
-            if info.used then
-                return true, info.tier or "USER", nil
-            end
-            return false, nil, "invalid"
-        end
-    end
-
-    if mode == "redeem" and FALLBACK_KEYS[nk] then
-        return true, FALLBACK_KEYS[nk], nil
-    end
-
-    return false, nil, "invalid"
-end
-
---==================================================
--- ROLE DETECTION
---==================================================
-local GUN_KW = {"gun","súng","sung","paint","blaster","rpg","shoot","weapon","vũ khí","vu khi","shotgun","rifle","pistol"}
-
-local function matchKW(text, kws)
-    if type(text) ~= "string" then return false end
-    local low = text:lower()
-    for _, kw in ipairs(kws) do
-        if low == kw or low:find(kw, 1, true) then return true end
-    end
-    return false
-end
-
-local function findPlayerGun(p)
-    if not p then return nil end
-    local c = p.Character
-    for _, cont in ipairs({c, p:FindFirstChildOfClass("Backpack")}) do
-        if cont then
-            for _, obj in ipairs(cont:GetChildren()) do
-                if obj:IsA("Tool") then
-                    local tn = obj.Name .. " " .. tostring(obj.ToolTip)
-                    if matchKW(tn, GUN_KW) then return obj end
+    -- 2. NPC models (chỉ quét các Model gần, giới hạn để tránh lag)
+    local myRoot = getHRP()
+    if myRoot then
+        for _, obj in ipairs(Workspace:GetDescendants()) do
+            if obj:IsA("Model") and not newList[obj] then
+                local root = obj:FindFirstChild("HumanoidRootPart") or obj:FindFirstChild("Torso") or obj:FindFirstChild("UpperTorso")
+                local hum = obj:FindFirstChildOfClass("Humanoid")
+                if root and hum then
+                    -- Chỉ quét model trong bán kính 300 studs
+                    if (root.Position - myRoot.Position).Magnitude < 300 then
+                        local info = classifyModel(obj)
+                        if info then newList[obj] = info end
+                    end
                 end
             end
         end
     end
-    return nil
+
+    entities = newList
 end
 
-local roleCache, lastRoleUpdate = {}, 0
-local function refreshRoles(force)
-    local now = os.clock()
-    if not force and now - lastRoleUpdate < 0.6 then return end
-    lastRoleUpdate = now
-    for _, pl in ipairs(Players:GetPlayers()) do
-        roleCache[pl] = findPlayerGun(pl) and "Seeker" or "Hider"
+--==================================================
+-- ANOMALY ANALYZER — 15 loại tell
+--==================================================
+-- Helper: đếm các part tên khớp arm/leg/head
+local function countPartsByName(char, names)
+    local count = 0
+    for _, p in ipairs(char:GetDescendants()) do
+        if p:IsA("BasePart") then
+            for _, n in ipairs(names) do
+                if p.Name == n then count += 1; break end
+            end
+        end
+    end
+    return count
+end
+
+local TELL_DETECTORS = {
+    LimbCount = function(char, hum)
+        -- Đếm Arm và Leg (R6 + R15)
+        local arms = countPartsByName(char, {"Left Arm", "Right Arm", "LeftUpperArm", "LeftLowerArm", "RightUpperArm", "RightLowerArm"})
+        local legs = countPartsByName(char, {"Left Leg", "Right Leg", "LeftUpperLeg", "LeftLowerLeg", "RightUpperLeg", "RightLowerLeg"})
+        -- Bình thường: R6 = 2 arm + 2 leg; R15 = 4 arm (upper+lower) + 4 leg
+        local isR15 = char:FindFirstChild("UpperTorso") ~= nil
+        local expectedArms = isR15 and 4 or 2
+        local expectedLegs = isR15 and 4 or 2
+        if arms ~= expectedArms or legs ~= expectedLegs then
+            return true, string.format("arms=%d/%d legs=%d/%d", arms, expectedArms, legs, expectedLegs)
+        end
+        return false
+    end,
+
+    HeadCount = function(char)
+        local n = countPartsByName(char, {"Head"})
+        if n > 1 then return true, "heads=" .. n end
+        if n == 0 then return true, "no head" end
+        return false
+    end,
+
+    ExtraParts = function(char)
+        local weird = 0
+        local allowed = {
+            ["Head"]=true, ["Torso"]=true, ["UpperTorso"]=true, ["LowerTorso"]=true,
+            ["Left Arm"]=true, ["Right Arm"]=true, ["Left Leg"]=true, ["Right Leg"]=true,
+            ["LeftUpperArm"]=true, ["LeftLowerArm"]=true, ["RightUpperArm"]=true, ["RightLowerArm"]=true,
+            ["LeftUpperLeg"]=true, ["LeftLowerLeg"]=true, ["RightUpperLeg"]=true, ["RightLowerLeg"]=true,
+            ["Left Foot"]=true, ["Right Foot"]=true, ["LeftHand"]=true, ["RightHand"]=true,
+            ["HumanoidRootPart"]=true, ["Head"]=true,
+        }
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") and not allowed[p.Name] and p.Size.Magnitude > 1 then
+                weird += 1
+            end
+        end
+        if weird > 0 then return true, "extra=" .. weird end
+        return false
+    end,
+
+    Transparent = function(char)
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") and p.Transparency > 0.4 and p.Transparency < 0.99 then
+                return true, "trans=" .. string.format("%.1f", p.Transparency)
+            end
+        end
+        return false
+    end,
+
+    NoShadow = function(char)
+        local shadowCount, total = 0, 0
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") and p.Size.Magnitude > 2 then
+                total += 1
+                if p.CastShadow then shadowCount += 1 end
+            end
+        end
+        if total > 0 and shadowCount == 0 then return true, "no shadow" end
+        return false
+    end,
+
+    WeirdMaterial = function(char)
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") then
+                if p.Material == Enum.Material.Neon or p.Material == Enum.Material.ForceField
+                   or p.Material == Enum.Material.Glass then
+                    return true, p.Material.Name
+                end
+            end
+        end
+        return false
+    end,
+
+    WeirdColor = function(char)
+        -- Skin color quá tối/sáng/neon bất thường (RGB chênh lệch)
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") and (p.Name == "Head" or p.Name:find("Arm") or p.Name:find("Leg")) then
+                local col = p.Color
+                -- Màu tối đen hoặc quá chói
+                if (col.R < 0.05 and col.G < 0.05 and col.B < 0.05)
+                   or (col.R > 0.95 and col.G > 0.95 and col.B > 0.95) then
+                    return true, string.format("rgb(%.2f,%.2f,%.2f)", col.R, col.G, col.B)
+                end
+            end
+        end
+        return false
+    end,
+
+    CustomFace = function(char)
+        local head = char:FindFirstChild("Head")
+        if not head then return false end
+        local decal = head:FindFirstChildOfClass("Decal")
+        if decal and decal.Texture ~= "" then
+            -- Face mặc định Roblox
+            local okDefault = decal.Texture:find("face.png") or decal.Texture:find("face.png")
+            if not okDefault then return true, decal.Texture end
+        end
+        return false
+    end,
+
+    NoClothing = function(char)
+        -- Không có Shirt/Pants (chỉ check Player chars - NPC thường không có)
+        local shirt = char:FindFirstChild("Shirt")
+        local pants = char:FindFirstChild("Pants")
+        -- Nếu là NPC không có clothing → không tính
+        if not shirt and not pants and Players:GetPlayerFromCharacter(char) then
+            return true, "naked"
+        end
+        return false
+    end,
+
+    Floating = function(char, hum, root)
+        if not root then return false end
+        local ray = Ray.new(root.Position + Vector3.new(0, 3, 0), Vector3.new(0, -20, 0))
+        local hit = Workspace:FindPartOnRay(ray, char)
+        if not hit then
+            if hum and hum.FloorMaterial == Enum.Material.Air then
+                return true, "floating"
+            end
+        end
+        return false
+    end,
+
+    Anchored = function(char)
+        local anchoredCount = 0
+        for _, p in ipairs(char:GetDescendants()) do
+            if p:IsA("BasePart") and p.Anchored and p.Size.Magnitude > 2 then
+                anchoredCount += 1
+            end
+        end
+        if anchoredCount > 0 then return true, "anchored=" .. anchoredCount end
+        return false
+    end,
+
+    WrongFacing = function(char, hum, root)
+        -- So sánh hướng mặt (LookVector) với Humanoid.MoveDirection hoặc thế giới
+        if not root or not hum then return false end
+        -- Nếu nhân vật quay ngược 180° so với hướng di chuyển
+        if hum.MoveDirection.Magnitude > 0.1 then
+            local look = root.CFrame.LookVector
+            local dot = look:Dot(hum.MoveDirection.Unit)
+            if dot < -0.3 then return true, "backwards" end
+        end
+        return false
+    end,
+
+    SpeedAbnormal = function(char, hum)
+        if not hum then return false end
+        -- Nếu WalkSpeed khác 16 đáng kể mà không phải do game
+        if hum.WalkSpeed > 30 or (hum.WalkSpeed < 8 and hum.WalkSpeed > 0) then
+            return true, "speed=" .. math.floor(hum.WalkSpeed)
+        end
+        return false
+    end,
+
+    ScaleAbnormal = function(char)
+        -- So sánh size của Head với 2.0 (R6) hoặc 2.0-2.5 (R15)
+        local head = char:FindFirstChild("Head")
+        if head and head:IsA("BasePart") then
+            local s = head.Size
+            if s.Y > 3.5 or s.Y < 1.2 then
+                return true, string.format("head=%.1f", s.Y)
+            end
+        end
+        return false
+    end,
+
+    Duplicate = function(char, hum, root, info)
+        -- Trùng tên với player khác hoặc có cùng DisplayName
+        if info.isPlayer and info.player then
+            local cnt = 0
+            for _, pl in ipairs(Players:GetPlayers()) do
+                if pl ~= LP and pl ~= info.player and pl.DisplayName == info.player.DisplayName then
+                    cnt += 1
+                end
+            end
+            if cnt > 0 then return true, "dup name" end
+        end
+        -- Trùng model.Name với 1 player khác
+        if not info.isPlayer then
+            local name = info.model.Name
+            for _, pl in ipairs(Players:GetPlayers()) do
+                if pl.Name == name or pl.DisplayName == name then
+                    return true, "npc=player name"
+                end
+            end
+        end
+        return false
+    end,
+}
+
+-- Chạy các tell được bật
+local function analyzeEntity(info)
+    local char = info.model
+    local tells = {}
+    local score = 0
+
+    if S.Tell_LimbCount then
+        local ok, detail = TELL_DETECTORS.LimbCount(char, info.hum)
+        if ok then score += 1; table.insert(tells, {name = "LimbCount", detail = detail}) end
+    end
+    if S.Tell_HeadCount then
+        local ok, detail = TELL_DETECTORS.HeadCount(char)
+        if ok then score += 1; table.insert(tells, {name = "HeadCount", detail = detail}) end
+    end
+    if S.Tell_ExtraParts then
+        local ok, detail = TELL_DETECTORS.ExtraParts(char)
+        if ok then score += 1; table.insert(tells, {name = "ExtraParts", detail = detail}) end
+    end
+    if S.Tell_Transparent then
+        local ok, detail = TELL_DETECTORS.Transparent(char)
+        if ok then score += 1; table.insert(tells, {name = "Transparent", detail = detail}) end
+    end
+    if S.Tell_NoShadow then
+        local ok, detail = TELL_DETECTORS.NoShadow(char)
+        if ok then score += 1; table.insert(tells, {name = "NoShadow", detail = detail}) end
+    end
+    if S.Tell_WeirdMaterial then
+        local ok, detail = TELL_DETECTORS.WeirdMaterial(char)
+        if ok then score += 1; table.insert(tells, {name = "WeirdMaterial", detail = detail}) end
+    end
+    if S.Tell_WeirdColor then
+        local ok, detail = TELL_DETECTORS.WeirdColor(char)
+        if ok then score += 1; table.insert(tells, {name = "WeirdColor", detail = detail}) end
+    end
+    if S.Tell_CustomFace then
+        local ok, detail = TELL_DETECTORS.CustomFace(char)
+        if ok then score += 1; table.insert(tells, {name = "CustomFace", detail = detail}) end
+    end
+    if S.Tell_NoClothing then
+        local ok, detail = TELL_DETECTORS.NoClothing(char)
+        if ok then score += 1; table.insert(tells, {name = "NoClothing", detail = detail}) end
+    end
+    if S.Tell_Floating then
+        local ok, detail = TELL_DETECTORS.Floating(char, info.hum, info.root)
+        if ok then score += 1; table.insert(tells, {name = "Floating", detail = detail}) end
+    end
+    if S.Tell_Anchored then
+        local ok, detail = TELL_DETECTORS.Anchored(char)
+        if ok then score += 1; table.insert(tells, {name = "Anchored", detail = detail}) end
+    end
+    if S.Tell_WrongFacing then
+        local ok, detail = TELL_DETECTORS.WrongFacing(char, info.hum, info.root)
+        if ok then score += 1; table.insert(tells, {name = "WrongFacing", detail = detail}) end
+    end
+    if S.Tell_SpeedAbnormal then
+        local ok, detail = TELL_DETECTORS.SpeedAbnormal(char, info.hum)
+        if ok then score += 1; table.insert(tells, {name = "SpeedAbnormal", detail = detail}) end
+    end
+    if S.Tell_ScaleAbnormal then
+        local ok, detail = TELL_DETECTORS.ScaleAbnormal(char)
+        if ok then score += 1; table.insert(tells, {name = "ScaleAbnormal", detail = detail}) end
+    end
+    if S.Tell_Duplicate then
+        local ok, detail = TELL_DETECTORS.Duplicate(char, info.hum, info.root, info)
+        if ok then score += 1; table.insert(tells, {name = "Duplicate", detail = detail}) end
+    end
+
+    return {
+        isAnomaly = score >= S.MinTellsRequired,
+        score = score,
+        tells = tells,
+    }
+end
+
+local function analyzeAllEntities()
+    for model, info in pairs(entities) do
+        if not model.Parent or not info.hum or info.hum.Health <= 0 then
+            entities[model] = nil
+        else
+            info.analysis = analyzeEntity(info)
+        end
     end
 end
-local function getRole(p)
-    if not p then return "Hider" end
-    refreshRoles(false)
-    return roleCache[p] or "Hider"
-end
-local function localRole() return getRole(LP) end
 
 --==================================================
--- ESP / TRACER / ALERT
+-- ESP
 --==================================================
-local function removeESP(key)
-    local e = espCache[key]
+local espCache = {}
+local tracerLines = {}
+local hasDrawing = (Drawing ~= nil and type(Drawing.new) == "function")
+
+local function removeESP(model)
+    local e = espCache[model]
     if e then
         if e.Highlight then pcall(function() e.Highlight:Destroy() end) end
         if e.Billboard then pcall(function() e.Billboard:Destroy() end) end
-        espCache[key] = nil
+        espCache[model] = nil
     end
 end
+
 local function clearESP()
-    for k in pairs(espCache) do removeESP(k) end
+    for m in pairs(espCache) do removeESP(m) end
 end
-local function addESP(charModel, baseTag, color)
-    if not charModel or not charModel.Parent or espCache[charModel] then return end
+
+local function addESP(info)
+    local model = info.model
+    if not model or not model.Parent or espCache[model] then return end
+
+    local isAnomaly = info.analysis and info.analysis.isAnomaly
+    local color = isAnomaly and C.Red or C.Green
+
     local hl = Instance.new("Highlight")
-    hl.Adornee = charModel; hl.FillColor = color
-    hl.OutlineColor = Color3.new(1,1,1); hl.FillTransparency = 0.55
-    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop; hl.Parent = charModel
+    hl.Adornee = model
+    hl.FillColor = color
+    hl.OutlineColor = Color3.new(1, 1, 1)
+    hl.FillTransparency = isAnomaly and 0.4 or 0.65
+    hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+    hl.Parent = model
 
     local bb = Instance.new("BillboardGui")
-    bb.Adornee = charModel:FindFirstChild("HumanoidRootPart") or charModel
-    bb.Size = UDim2.fromOffset(160, 22)
-    bb.StudsOffset = Vector3.new(0, 3, 0)
-    bb.AlwaysOnTop = true; bb.MaxDistance = S.ESPMaxDist; bb.Parent = charModel
+    bb.Adornee = info.root
+    bb.Size = UDim2.fromOffset(200, 34)
+    bb.StudsOffset = Vector3.new(0, 3.5, 0)
+    bb.AlwaysOnTop = true
+    bb.MaxDistance = S.ESP_MaxDist
+    bb.Parent = model
 
     local lbl = Instance.new("TextLabel")
-    lbl.Size = UDim2.fromScale(1,1); lbl.BackgroundTransparency = 1
-    lbl.Font = getFonts().Bold; lbl.TextSize = 10
-    lbl.TextStrokeTransparency = 0.2; lbl.TextStrokeColor3 = Color3.new(0,0,0)
-    lbl.TextColor3 = color; lbl.Text = baseTag; lbl.Parent = bb
+    lbl.Size = UDim2.fromScale(1, 1)
+    lbl.BackgroundTransparency = 1
+    lbl.Font = getFonts().Bold
+    lbl.TextSize = isAnomaly and 11 or 10
+    lbl.TextStrokeTransparency = 0.2
+    lbl.TextStrokeColor3 = Color3.new(0, 0, 0)
+    lbl.TextColor3 = color
+    lbl.Text = "?"
+    lbl.Parent = bb
 
-    espCache[charModel] = {Highlight = hl, Billboard = bb, Label = lbl, BaseTag = baseTag, Color = color}
+    espCache[model] = { Highlight = hl, Billboard = bb, Label = lbl }
 end
 
 local function updateESP()
     for model in pairs(espCache) do
-        if not model or not model.Parent then removeESP(model) end
+        if not model.Parent or not entities[model] then removeESP(model) end
     end
-    if not S.ESP_Seeker and not S.ESP_Hider then
+    if not S.ESP_Passengers and not S.ESP_Anomaly then
         if next(espCache) then clearESP() end
         return
     end
-    local myRoot = hrp(); if not myRoot then return end
-    local myPos = myRoot.Position
-    for _, pl in ipairs(Players:GetPlayers()) do
-        if pl ~= LP and pl.Character and pl.Character:FindFirstChild("HumanoidRootPart") then
-            local role = getRole(pl)
-            local show, color, tag = false, C.Green, "[HIDER]"
-            if role == "Seeker" and S.ESP_Seeker then show = true; color = C.Orange; tag = "[SEEKER]"
-            elseif role == "Hider" and S.ESP_Hider then show = true; color = C.Green; tag = "[HIDER]" end
-            local cModel = pl.Character
+
+    local myRoot = getHRP()
+    if not myRoot then return end
+
+    for model, info in pairs(entities) do
+        if info.root and info.analysis then
+            local isAnomaly = info.analysis.isAnomaly
+            local show = (isAnomaly and S.ESP_Anomaly) or (not isAnomaly and S.ESP_Passengers)
+
             if show then
-                local baseTag = tag .. " " .. pl.DisplayName
-                local e = espCache[cModel]
-                if not e then addESP(cModel, baseTag, color); e = espCache[cModel] end
+                local e = espCache[model]
+                if not e then addESP(info); e = espCache[model] end
                 if e then
-                    e.BaseTag = baseTag; e.Highlight.FillColor = color; e.Label.TextColor3 = color
-                    local dist = (pl.Character.HumanoidRootPart.Position - myPos).Magnitude
-                    e.Label.Text = S.ESPDistance and (baseTag .. " [" .. math.floor(dist) .. "m]") or baseTag
+                    local color = isAnomaly and C.Red or C.Green
+                    e.Highlight.FillColor = color
+                    e.Label.TextColor3 = color
+
+                    local dist = (info.root.Position - myRoot.Position).Magnitude
+                    local tag = isAnomaly and "⚠ ANOMALY ⚠" or "HUMAN"
+                    local name = S.ESP_Names and info.name or ""
+                    local distStr = S.ESP_Distance and string.format(" [%dm]", math.floor(dist)) or ""
+                    e.Label.Text = tag .. (name ~= "" and (" • " .. name) or "") .. distStr
                 end
-            else removeESP(cModel) end
+            else
+                removeESP(model)
+            end
         end
     end
 end
 
-local hasDrawing = (Drawing ~= nil and type(Drawing.new) == "function")
-local function clearTracers()
-    for k, obj in pairs(tracerLines) do
-        if obj.line then pcall(function() obj.line:Remove() end) end
-        tracerLines[k] = nil
-    end
-end
 local function updateTracers()
     if not hasDrawing then return end
-    if not S.Tracer or panicMode or unloaded then
-        if next(tracerLines) then clearTracers() end
+    if not S.ESP_Tracer or UNLOADED then
+        for k, e in pairs(tracerLines) do
+            if e.line then pcall(function() e.line:Remove() end) end
+            tracerLines[k] = nil
+        end
         return
     end
+
     local cam = Workspace.CurrentCamera
-    local myRoot = hrp()
-    if not cam or not myRoot then clearTracers(); return end
+    local myRoot = getHRP()
+    if not cam or not myRoot then return end
     local vp = cam.ViewportSize
     local active = {}
-    for _, pl in ipairs(Players:GetPlayers()) do
-        if pl ~= LP and pl.Character and pl.Character:FindFirstChild("HumanoidRootPart") then
-            local role = getRole(pl)
-            local show = (role == "Seeker" and S.ESP_Seeker) or (role == "Hider" and S.ESP_Hider)
-            if show then
-                local root = pl.Character.HumanoidRootPart
-                if (root.Position - myRoot.Position).Magnitude <= S.ESPMaxDist then
-                    active[pl] = true
-                    local entry = tracerLines[pl]
-                    if not entry then
-                        local ok, line = pcall(Drawing.new, "Line")
-                        if ok and line then
-                            line.Thickness = 1.6; line.Transparency = 0.85
-                            entry = {line = line}; tracerLines[pl] = entry
-                        end
+
+    for model, info in pairs(entities) do
+        if info.root and info.analysis then
+            local isAnomaly = info.analysis.isAnomaly
+            local show = (isAnomaly and S.ESP_Anomaly) or (not isAnomaly and S.ESP_Passengers)
+            if show and (info.root.Position - myRoot.Position).Magnitude <= S.ESP_MaxDist then
+                active[model] = true
+                local entry = tracerLines[model]
+                if not entry then
+                    local ok, line = pcall(Drawing.new, "Line")
+                    if ok and line then
+                        line.Thickness = 1.6; line.Transparency = 0.85
+                        entry = { line = line }; tracerLines[model] = entry
                     end
-                    if entry and entry.line then
-                        entry.line.Color = (role == "Seeker") and Color3.fromRGB(255,140,0) or Color3.fromRGB(0,255,140)
-                        local sp, onScreen = cam:WorldToViewportPoint(root.Position)
-                        if onScreen and sp.Z > 0 then
-                            entry.line.Visible = true
-                            entry.line.From = Vector2.new(vp.X * 0.5, vp.Y)
-                            entry.line.To = Vector2.new(sp.X, sp.Y)
-                        else entry.line.Visible = false end
+                end
+                if entry and entry.line then
+                    entry.line.Color = isAnomaly and Color3.fromRGB(255, 60, 60) or Color3.fromRGB(60, 255, 140)
+                    local sp, onScreen = cam:WorldToViewportPoint(info.root.Position)
+                    if onScreen and sp.Z > 0 then
+                        entry.line.Visible = true
+                        entry.line.From = Vector2.new(vp.X * 0.5, vp.Y)
+                        entry.line.To = Vector2.new(sp.X, sp.Y)
+                    else
+                        entry.line.Visible = false
                     end
                 end
             end
         end
     end
-    for k, entry in pairs(tracerLines) do
+
+    for k, e in pairs(tracerLines) do
         if not active[k] then
-            if entry.line then pcall(function() entry.line:Remove() end) end
+            if e.line then pcall(function() e.line:Remove() end) end
             tracerLines[k] = nil
         end
     end
 end
 
-AlertUI = Instance.new("ScreenGui")
-AlertUI.Name = ALERT_NAME
-AlertUI.ResetOnSpawn = false
-AlertUI.IgnoreGuiInset = true
-AlertUI.DisplayOrder = 9998
-AlertUI.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-AlertUI.Parent = PG
+--==================================================
+-- AIM / SHOOT
+--==================================================
+local function findNearestAnomaly()
+    local myRoot = getHRP()
+    local cam = Workspace.CurrentCamera
+    if not myRoot or not cam then return nil end
 
-alertEdges = {}
-for _, side in ipairs({"Top","Bottom","Left","Right"}) do
-    local f = Instance.new("Frame")
-    f.BackgroundColor3 = C.Red; f.BorderSizePixel = 0; f.BackgroundTransparency = 1; f.ZIndex = 5
-    if side == "Top" then f.Size = UDim2.new(1,0,0,12); f.Position = UDim2.new(0,0,0,0)
-    elseif side == "Bottom" then f.Size = UDim2.new(1,0,0,12); f.Position = UDim2.new(0,0,1,-12)
-    elseif side == "Left" then f.Size = UDim2.new(0,12,1,0); f.Position = UDim2.new(0,0,0,0)
-    else f.Size = UDim2.new(0,12,1,0); f.Position = UDim2.new(1,-12,0,0) end
-    f.Parent = AlertUI; alertEdges[side] = f
-end
+    local vp = cam.ViewportSize
+    local center = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
+    local best, bestScore = nil, math.huge
 
-AlertLabel = Instance.new("TextLabel")
-AlertLabel.Size = UDim2.fromOffset(250, 28)
-AlertLabel.Position = UDim2.new(0.5, -125, 0, 80)
-AlertLabel.BackgroundColor3 = C.Red; AlertLabel.BackgroundTransparency = 0.15
-AlertLabel.TextColor3 = C.Text; AlertLabel.Font = Enum.Font.GothamBold
-AlertLabel.TextSize = 12; AlertLabel.Visible = false; AlertLabel.ZIndex = 10
-AlertLabel.Parent = AlertUI
-Instance.new("UICorner", AlertLabel).CornerRadius = UDim.new(0, 8)
-
-local function updateDangerAlert()
-    if not S.DangerAlert or panicMode or unloaded or localRole() == "Seeker" then
-        AlertLabel.Visible = false
-        for _, f in pairs(alertEdges) do f.BackgroundTransparency = 1 end
-        return
-    end
-    local myRoot = hrp(); if not myRoot then return end
-    local nearDist = math.huge
-    for _, pl in ipairs(Players:GetPlayers()) do
-        if pl ~= LP and getRole(pl) == "Seeker" and pl.Character and pl.Character:FindFirstChild("HumanoidRootPart") then
-            local d = (pl.Character.HumanoidRootPart.Position - myRoot.Position).Magnitude
-            if d < nearDist then nearDist = d end
+    for model, info in pairs(entities) do
+        if info.analysis and info.analysis.isAnomaly and info.root and info.hum.Health > 0 then
+            if (info.root.Position - myRoot.Position).Magnitude <= S.AimMaxDist then
+                local sp, onScreen = cam:WorldToViewportPoint(info.root.Position)
+                if onScreen and sp.Z > 0 then
+                    local sd = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+                    if sd <= S.AimFOV and sd < bestScore then
+                        bestScore = sd; best = info
+                    end
+                end
+            end
         end
     end
-    if nearDist <= S.AlertDist then
-        local pulse = 0.55 + 0.35 * math.abs(math.sin(os.clock() * 7))
-        for _, f in pairs(alertEdges) do f.BackgroundTransparency = math.clamp(pulse, 0.25, 0.85) end
-        AlertLabel.Visible = true
-        AlertLabel.Text = string.format("[!] SEEKER GẦN: %dm", math.floor(nearDist))
-    else
-        AlertLabel.Visible = false
-        for _, f in pairs(alertEdges) do f.BackgroundTransparency = 1 end
+    return best
+end
+
+local lastAutoShoot = 0
+local function simulateClick()
+    pcall(function()
+        if type(mouse1click) == "function" then mouse1click()
+        elseif type(mouse1press) == "function" then
+            mouse1press(); task.wait(0.03); mouse1release()
+        end
+    end)
+end
+
+local function updateAimLock()
+    if not S.AimLock or UNLOADED then return end
+    local target = findNearestAnomaly()
+    if not target then return end
+    local cam = Workspace.CurrentCamera
+    if not cam then return end
+
+    local lookPos = target.root.Position + Vector3.new(0, 0.8, 0)
+    cam.CFrame = cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position, lookPos), S.AimSmooth)
+
+    if S.AutoShoot then
+        local char = getChar()
+        local tool = char and char:FindFirstChildOfClass("Tool")
+        if tool then
+            local now = os.clock()
+            if now - lastAutoShoot >= 0.15 then
+                lastAutoShoot = now
+                pcall(function() tool:Activate() end)
+                simulateClick()
+            end
+        end
     end
 end
 
 --==================================================
--- CHAR MODS / AIM / FLY
+-- AUTO ACTIONS
 --==================================================
-local function refreshCharCache()
-    local c = char(); if not c then return end
-    local h = c:FindFirstChildOfClass("Humanoid")
-    if h and not originalHumanoidData then
-        originalHumanoidData = {WalkSpeed = h.WalkSpeed, JumpPower = h.JumpPower, UseJumpPower = h.UseJumpPower, PlatformStand = h.PlatformStand}
-    end
-    for _, p in ipairs(c:GetDescendants()) do
-        if p:IsA("BasePart") and not origPartData[p] then
-            charParts[p] = true
-            origPartData[p] = {col = p.CanCollide, anchored = p.Anchored, trans = p.Transparency, localTrans = p.LocalTransparencyModifier, shadow = p.CastShadow}
-        end
-    end
-end
-
-local function restoreCharAppearance()
-    local c = char(); if not c then return end
-    for part, data in pairs(origPartData) do
-        if part and part.Parent then
-            pcall(function()
-                part.Transparency = data.trans
-                part.LocalTransparencyModifier = data.localTrans
-                part.CastShadow = data.shadow
-                part.CanCollide = data.col
-            end)
-        end
-    end
-    for _, d in ipairs(c:GetDescendants()) do
-        if d:IsA("Decal") or d:IsA("Texture") then pcall(function() d.Transparency = 0 end)
-        elseif d:IsA("BillboardGui") or d:IsA("SurfaceGui") then pcall(function() d.Enabled = true end) end
-    end
-    for _, hl in ipairs(c:GetChildren()) do
-        if hl:IsA("Highlight") then pcall(function() hl.Enabled = true end) end
-    end
-end
-
-local function forceCharMods()
-    local c = char(); if not c then return end
-    if next(origPartData) == nil then refreshCharCache() end
-
-    if S.TrueInvisible then
-        for part in pairs(charParts) do
-            if part and part.Parent then
-                if part.Transparency ~= 1 then part.Transparency = 1 end
-                if part.LocalTransparencyModifier ~= 1 then part.LocalTransparencyModifier = 1 end
-                if part.CastShadow then part.CastShadow = false end
-            end
-        end
-        for _, d in ipairs(c:GetDescendants()) do
-            if d:IsA("Decal") or d:IsA("Texture") then
-                if d.Transparency ~= 1 then d.Transparency = 1 end
-            elseif d:IsA("BillboardGui") or d:IsA("SurfaceGui") then
-                if d.Enabled then d.Enabled = false; stealthHidden[d] = true end
-            elseif d:IsA("Highlight") then
-                if d.Enabled then d.Enabled = false; stealthHidden[d] = true end
-            elseif d:IsA("ForceField") then
-                if d.Visible then d.Visible = false; stealthHidden[d] = true end
-            end
-        end
-    elseif next(stealthHidden) then
-        for obj in pairs(stealthHidden) do
-            if obj and obj.Parent then
-                pcall(function()
-                    if obj:IsA("ForceField") then obj.Visible = true else obj.Enabled = true end
-                end)
-            end
-        end
-        table.clear(stealthHidden); restoreCharAppearance()
-    end
-
-    if S.Noclip then
-        for part in pairs(charParts) do
-            if part and part.Parent and part.CanCollide then part.CanCollide = false end
-        end
-    else
-        for part, data in pairs(origPartData) do
-            if part and part.Parent and data.col ~= nil and part.CanCollide ~= data.col then
-                part.CanCollide = data.col
-            end
-        end
-    end
-
-    -- FIX P0-1: Bug cũ dùng biến `data` ngoài scope → không mở khoá được nhân vật.
-    if S.Freeze then
-        for part in pairs(charParts) do
-            if part and part.Parent and not part.Anchored then part.Anchored = true end
-        end
-    else
-        for part in pairs(charParts) do
-            local d = origPartData[part]
-            if part and part.Parent and d and d.anchored ~= nil and part.Anchored ~= d.anchored then
-                part.Anchored = d.anchored
-            end
-        end
-    end
-
-    local h = hum()
-    if h then
-        if S.WalkEnabled and not S.BurstActive and h.WalkSpeed ~= S.WalkSpeed then h.WalkSpeed = S.WalkSpeed end
-        if S.JumpEnabled then
-            h.UseJumpPower = true
-            if h.JumpPower ~= S.JumpPower then h.JumpPower = S.JumpPower end
-        end
-    end
-end
-
-local function clickGameButton(keywords)
+local function clickButtonByKeywords(keywords)
     local count = 0
     pcall(function()
         for _, obj in ipairs(PG:GetDescendants()) do
@@ -792,7 +711,9 @@ local function clickGameButton(keywords)
                 local txt = ""
                 if obj:IsA("TextButton") then txt = obj.Text:lower() end
                 for _, d in ipairs(obj:GetDescendants()) do
-                    if d:IsA("TextLabel") and d.Text ~= "" then txt = txt .. " " .. d.Text:lower() end
+                    if d:IsA("TextLabel") and d.Text ~= "" then
+                        txt = txt .. " " .. d.Text:lower()
+                    end
                 end
                 for _, kw in ipairs(keywords) do
                     if txt:find(kw, 1, true) or obj.Name:lower():find(kw, 1, true) then
@@ -810,157 +731,33 @@ local function clickGameButton(keywords)
     return count
 end
 
-local function equipGun()
-    local gun = findPlayerGun(LP)
-    if not gun then return nil end
-    local c, h = char(), hum()
-    if c and h and gun.Parent ~= c then pcall(function() h:EquipTool(gun) end) end
-    return gun
-end
+local lastAutoScan, lastAutoQueue, lastAutoReport = 0, 0, 0
 
-local function getNearestHiderInFOV()
-    local myRoot, cam = hrp(), Workspace.CurrentCamera
-    if not myRoot or not cam then return nil, nil end
-    local vp = cam.ViewportSize
-    local center = Vector2.new(vp.X * 0.5, vp.Y * 0.5)
-    local best, bestScore, bestRoot = nil, math.huge, nil
-    for _, pl in ipairs(Players:GetPlayers()) do
-        if pl ~= LP and getRole(pl) == "Hider" and pl.Character then
-            local root = pl.Character:FindFirstChild("HumanoidRootPart")
-            local h = pl.Character:FindFirstChildOfClass("Humanoid")
-            if root and h and h.Health > 0 then
-                if (root.Position - myRoot.Position).Magnitude <= S.AimMaxDist then
-                    local sp, onScreen = cam:WorldToViewportPoint(root.Position)
-                    if onScreen and sp.Z > 0 then
-                        local sd = (Vector2.new(sp.X, sp.Y) - center).Magnitude
-                        if sd <= S.AimFOV and sd < bestScore then
-                            bestScore = sd; best = pl; bestRoot = root
-                        end
-                    end
-                end
-            end
+local function updateAutoActions()
+    local now = os.clock()
+    if S.AutoScan and now - lastAutoScan >= 1.5 then
+        lastAutoScan = now
+        local n = clickButtonByKeywords({"scan", "ping", "quét", "quet", "check", "detect", "detector"})
+        if n > 0 then log("AutoScan clicked", n) end
+    end
+    if S.AutoQueue and now - lastAutoQueue >= 2.0 then
+        lastAutoQueue = now
+        clickButtonByKeywords({"ready", "queue", "start", "play", "play again", "chơi lại"})
+    end
+    if S.AutoReport and now - lastAutoReport >= 2.5 then
+        lastAutoReport = now
+        local target = findNearestAnomaly()
+        if target then
+            -- Ưu tiên bấm nút report nếu game có
+            clickButtonByKeywords({"report", "báo cáo", "bao cao", "accuse", "vote"})
         end
-    end
-    return best, bestRoot
-end
-
-local function simulateMouseClick()
-    pcall(function() if type(mouse1click) == "function" then mouse1click() end end)
-end
-
-local lastAutoShoot = 0
-local function updateAimLock()
-    if not S.AimLock or panicMode or unloaded then return end
-    if localRole() ~= "Seeker" and not findPlayerGun(LP) then return end
-    local target, targetRoot = getNearestHiderInFOV()
-    if not target or not targetRoot then return end
-    local cam, root = Workspace.CurrentCamera, hrp()
-    if not cam or not root then return end
-
-    local lookPos = targetRoot.Position + Vector3.new(0, 0.8, 0)
-    cam.CFrame = cam.CFrame:Lerp(CFrame.new(cam.CFrame.Position, lookPos), 0.35)
-    local flatDir = (targetRoot.Position - root.Position) * Vector3.new(1, 0, 1)
-    if flatDir.Magnitude > 0.1 then
-        root.CFrame = CFrame.lookAt(root.Position, root.Position + flatDir.Unit)
-    end
-
-    local gun = equipGun()
-    if S.AutoShoot and gun then
-        local now = os.clock()
-        if now - lastAutoShoot >= 0.09 then
-            lastAutoShoot = now
-            pcall(function() gun:Activate() end)
-            simulateMouseClick()
-        end
-    end
-end
-
-local function updateHitbox()
-    if not S.HitboxExpander or unloaded then
-        for head, sz in pairs(origHeadSizes) do
-            if head and head.Parent then pcall(function() head.Size = sz end) end
-        end
-        table.clear(origHeadSizes); return
-    end
-    local size = Vector3.new(S.HitboxSize, S.HitboxSize, S.HitboxSize)
-    for _, pl in ipairs(Players:GetPlayers()) do
-        if pl ~= LP and getRole(pl) == "Hider" and pl.Character then
-            local head = pl.Character:FindFirstChild("Head")
-            if head and head:IsA("BasePart") then
-                if not origHeadSizes[head] then origHeadSizes[head] = head.Size end
-                pcall(function() head.Size = size; head.CanCollide = false end)
-            end
-        end
-    end
-end
-
-local lastEscapeCheck = 0
-local function updateAutoEscape()
-    if not S.AutoEscape or unloaded or localRole() == "Seeker" then return end
-    local now = os.clock(); if now - lastEscapeCheck < 0.25 then return end
-    lastEscapeCheck = now
-    local root = hrp(); if not root then return end
-    local nearSeeker, minD = nil, math.huge
-    for _, pl in ipairs(Players:GetPlayers()) do
-        if pl ~= LP and getRole(pl) == "Seeker" and pl.Character and pl.Character:FindFirstChild("HumanoidRootPart") then
-            local d = (pl.Character.HumanoidRootPart.Position - root.Position).Magnitude
-            if d < minD then minD = d; nearSeeker = pl end
-        end
-    end
-    if nearSeeker and minD < 16 then
-        local sPos = nearSeeker.Character.HumanoidRootPart.Position
-        local dir = root.Position - sPos
-        if dir.Magnitude < 0.1 then dir = Vector3.new(1,0,0) end
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.CFrame = CFrame.new(root.Position + dir.Unit * 32 + Vector3.new(0, 5, 0))
-        toast("Auto Escape", "Đã né " .. nearSeeker.DisplayName, C.Green)
-    end
-end
-
-local function clearFly()
-    if flyBV then pcall(function() flyBV:Destroy() end); flyBV = nil end
-    if flyBG then pcall(function() flyBG:Destroy() end); flyBG = nil end
-end
-
-local function updateFly()
-    local root, h = hrp(), hum()
-    if not S.Fly or not root or not h or unloaded then
-        clearFly()
-        if h and h.PlatformStand then h.PlatformStand = false end
-        return
-    end
-    if not flyBV or flyBV.Parent ~= root then
-        clearFly()
-        flyBV = Instance.new("BodyVelocity")
-        flyBV.MaxForce = Vector3.new(1e5,1e5,1e5); flyBV.P = 1e5; flyBV.Parent = root
-        flyBG = Instance.new("BodyGyro")
-        flyBG.MaxTorque = Vector3.new(1e5,1e5,1e5); flyBG.P = 1e4; flyBG.Parent = root
-        h.PlatformStand = true
-    end
-    local cam = Workspace.CurrentCamera
-    local dir = h.MoveDirection
-    local vel = Vector3.zero
-    if cam and dir.Magnitude > 0.05 then
-        local combined = dir.Unit + Vector3.new(0, cam.CFrame.LookVector.Y * 0.65, 0)
-        vel = (combined.Magnitude > 0.05 and combined.Unit or dir.Unit) * S.FlySpeed
-    end
-    flyBV.Velocity = vel
-    if cam then flyBG.CFrame = cam.CFrame end
-    h.PlatformStand = true
-end
-
-local function teleportTo(pos)
-    local root = hrp()
-    if root and pos then
-        root.AssemblyLinearVelocity = Vector3.zero
-        root.CFrame = CFrame.new(pos + Vector3.new(0, 3, 0))
     end
 end
 
 --==================================================
--- GUI BASE
+-- GUI FRAMEWORK (MEGA KAMEREON style)
 --==================================================
-GUI = Instance.new("ScreenGui")
+local GUI = Instance.new("ScreenGui")
 GUI.Name = GUI_NAME
 GUI.ResetOnSpawn = false
 GUI.IgnoreGuiInset = true
@@ -983,24 +780,24 @@ if Workspace.CurrentCamera then
     track(Workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale))
 end
 
-local function corner(obj, r)
-    local u = Instance.new("UICorner"); u.CornerRadius = UDim.new(0, r or 6); u.Parent = obj; return u
+local function corner(o, r)
+    local u = Instance.new("UICorner"); u.CornerRadius = UDim.new(0, r or 6); u.Parent = o; return u
 end
-local function stroke(obj, color, thickness, trans)
+local function stroke(o, color, thickness, trans)
     local s = Instance.new("UIStroke")
     s.Color = color or C.Border; s.Thickness = thickness or 1; s.Transparency = trans or 0
-    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Parent = obj; return s
+    s.ApplyStrokeMode = Enum.ApplyStrokeMode.Border; s.Parent = o; return s
 end
-local function gradient(obj, c1, c2, rot)
+local function gradient(o, c1, c2, rot)
     local g = Instance.new("UIGradient")
-    g.Color = ColorSequence.new(c1 or C.Accent, c2 or C.Accent2); g.Rotation = rot or 0; g.Parent = obj; return g
+    g.Color = ColorSequence.new(c1 or C.Accent, c2 or C.Accent2); g.Rotation = rot or 0; g.Parent = o; return g
 end
 
--- Toast container: auto-size dọc theo UIListLayout
-ToastContainer = Instance.new("Frame")
-ToastContainer.Name = "MK_Toasts"
-ToastContainer.Size = UDim2.new(0, 260, 0, 0)
-ToastContainer.Position = UDim2.new(0.5, -130, 0, 46)
+-- Toast container
+local ToastContainer = Instance.new("Frame")
+ToastContainer.Name = "ToastContainer"
+ToastContainer.Size = UDim2.new(0, 280, 0, 0)
+ToastContainer.Position = UDim2.new(0.5, -140, 0, 46)
 ToastContainer.BackgroundTransparency = 1
 ToastContainer.ZIndex = 199
 ToastContainer.AutomaticSize = Enum.AutomaticSize.Y
@@ -1009,6 +806,63 @@ local tcl = Instance.new("UIListLayout", ToastContainer)
 tcl.Padding = UDim.new(0, 4)
 tcl.SortOrder = Enum.SortOrder.LayoutOrder
 
+local function toast(title, msg, color)
+    if not ToastContainer or UNLOADED then return end
+    color = color or C.Accent
+    local f = getFonts()
+    local outer = Instance.new("Frame")
+    outer.Size = UDim2.new(1, 0, 0, 42)
+    outer.BackgroundTransparency = 1
+    outer.ClipsDescendants = true
+    outer.ZIndex = 200
+    outer.Parent = ToastContainer
+
+    local frame = Instance.new("Frame", outer)
+    frame.Size = UDim2.new(1, -16, 1, 0)
+    frame.Position = UDim2.new(0, 8, 0, 0)
+    frame.BackgroundColor3 = C.Panel
+    frame.BackgroundTransparency = 0.06
+    frame.ZIndex = 200
+    corner(frame, 10)
+    stroke(frame, color, 1.2, 0.25)
+
+    local bar = Instance.new("Frame", frame)
+    bar.Size = UDim2.new(0, 3, 1, -14)
+    bar.Position = UDim2.new(0, 7, 0, 7)
+    bar.BackgroundColor3 = color; bar.BorderSizePixel = 0
+    corner(bar, 99)
+
+    local t1 = Instance.new("TextLabel", frame)
+    t1.BackgroundTransparency = 1
+    t1.Position = UDim2.new(0, 17, 0, 4)
+    t1.Size = UDim2.new(1, -22, 0, 16)
+    t1.Text = title; t1.TextColor3 = C.Text
+    t1.Font = f.Bold; t1.TextSize = 11
+    t1.TextXAlignment = Enum.TextXAlignment.Left
+
+    local t2 = Instance.new("TextLabel", frame)
+    t2.BackgroundTransparency = 1
+    t2.Position = UDim2.new(0, 17, 0, 20)
+    t2.Size = UDim2.new(1, -22, 0, 16)
+    t2.Text = msg; t2.TextColor3 = C.SubText
+    t2.Font = f.Body; t2.TextSize = 9
+    t2.TextXAlignment = Enum.TextXAlignment.Left
+
+    frame.Position = UDim2.new(0, 8, 0, -42)
+    TweenService:Create(frame, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+        Position = UDim2.new(0, 8, 0, 0)
+    }):Play()
+
+    task.delay(2.6, function()
+        if not frame.Parent then return end
+        TweenService:Create(frame, TweenInfo.new(0.22), {
+            Position = UDim2.new(0, 8, 0, 42), BackgroundTransparency = 1
+        }):Play()
+        task.wait(0.22); outer:Destroy()
+    end)
+end
+
+-- Drag
 local dragState = nil
 local function makeDraggable(frame, handle)
     handle.Active = true
@@ -1025,164 +879,34 @@ track(UserInputService.InputChanged:Connect(function(input)
     if not dragState then return end
     if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
         local d = input.Position - dragState.startInput
-        dragState.frame.Position = UDim2.new(dragState.startPos.X.Scale, dragState.startPos.X.Offset + d.X, dragState.startPos.Y.Scale, dragState.startPos.Y.Offset + d.Y)
+        dragState.frame.Position = UDim2.new(
+            dragState.startPos.X.Scale, dragState.startPos.X.Offset + d.X,
+            dragState.startPos.Y.Scale, dragState.startPos.Y.Offset + d.Y
+        )
     end
 end))
 track(UserInputService.InputEnded:Connect(function(input)
-    if dragState and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then dragState = nil end
+    if dragState and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then
+        dragState = nil
+    end
 end))
 
---==================================================
--- KEY WINDOW
---==================================================
-KeyWindow = Instance.new("Frame", GUI)
-KeyWindow.Name = "KeyWindow"
-KeyWindow.AnchorPoint = Vector2.new(0.5, 0.5)
-KeyWindow.Position = UDim2.new(0.5, 0, 0.5, 0)
-KeyWindow.Size = UDim2.fromOffset(370, 320)
-KeyWindow.BackgroundColor3 = C.Bg
-KeyWindow.BackgroundTransparency = 0.05
-KeyWindow.BorderSizePixel = 0
-KeyWindow.Active = true
-KeyWindow.ZIndex = 150
-corner(KeyWindow, 16)
-stroke(KeyWindow, C.Accent, 1.4, 0.1)
-makeDraggable(KeyWindow, KeyWindow)
-
-local kBg = Instance.new("ImageLabel", KeyWindow)
-kBg.Size = UDim2.fromScale(1, 1)
-kBg.BackgroundTransparency = 1
-kBg.Image = "rbxassetid://13506125449"
-kBg.ImageTransparency = 0.9
-kBg.ScaleType = Enum.ScaleType.Crop
-kBg.ZIndex = 150
-corner(kBg, 16)
-
-local kTitle = Instance.new("TextLabel", KeyWindow)
-kTitle.Size = UDim2.new(1, 0, 0, 36)
-kTitle.BackgroundColor3 = C.Panel
-kTitle.BackgroundTransparency = 0.1
-kTitle.Text = "🔑  MEGA KAMEREON • KEY SYSTEM"
-kTitle.TextColor3 = C.Accent
-kTitle.Font = getFonts().Title
-kTitle.TextSize = 12
-kTitle.ZIndex = 151
-kTitle.Parent = KeyWindow
-corner(kTitle, 16)
-
-local kDesc = Instance.new("TextLabel", KeyWindow)
-kDesc.Position = UDim2.fromOffset(16, 42)
-kDesc.Size = UDim2.new(1, -32, 0, 34)
-kDesc.BackgroundTransparency = 1
-kDesc.Text = "Tạo Link4M để lấy key thường; hoặc nhập ADMIN (không hết hạn) / TRIAL (24 giờ, 1 thiết bị)."
-kDesc.TextColor3 = C.SubText
-kDesc.Font = getFonts().Body
-kDesc.TextSize = 9
-kDesc.TextWrapped = true
-kDesc.TextXAlignment = Enum.TextXAlignment.Left
-kDesc.ZIndex = 151
-
-local kInput = Instance.new("TextBox", KeyWindow)
-kInput.Size = UDim2.new(1, -32, 0, 34)
-kInput.Position = UDim2.fromOffset(16, 80)
-kInput.BackgroundColor3 = C.Card
-kInput.TextColor3 = C.Text
-kInput.PlaceholderText = "Nhập Key (FREETKL-XXXX-XXXX)..."
-kInput.PlaceholderColor3 = C.SubText
-kInput.Text = ""
-kInput.TextSize = 11
-kInput.Font = Enum.Font.Code
-kInput.ClearTextOnFocus = false
-kInput.ZIndex = 151
-kInput.Parent = KeyWindow
-corner(kInput, 8)
-stroke(kInput, C.Border, 1, 0.4)
-
-local kVerify = Instance.new("TextButton", KeyWindow)
-kVerify.Size = UDim2.fromOffset(110, 32)
-kVerify.Position = UDim2.fromOffset(16, 120)
-kVerify.BackgroundColor3 = C.Accent
-kVerify.Text = "XÁC NHẬN"
-kVerify.TextColor3 = C.Bg
-kVerify.Font = getFonts().Bold
-kVerify.TextSize = 9
-kVerify.ZIndex = 151
-kVerify.Parent = KeyWindow
-corner(kVerify, 8)
-gradient(kVerify, C.Accent, C.Accent2, 0)
-
-local kCreateLink = Instance.new("TextButton", KeyWindow)
-kCreateLink.Size = UDim2.fromOffset(118, 32)
-kCreateLink.Position = UDim2.fromOffset(132, 120)
-kCreateLink.BackgroundColor3 = C.Accent2
-kCreateLink.Text = "🔗 TẠO LINK4M"
-kCreateLink.TextColor3 = C.Text
-kCreateLink.Font = getFonts().Bold
-kCreateLink.TextSize = 9
-kCreateLink.ZIndex = 151
-kCreateLink.Parent = KeyWindow
-corner(kCreateLink, 8)
-stroke(kCreateLink, C.Accent2, 1, 0.4)
-
-local kLinkBox = Instance.new("TextBox", KeyWindow)
-kLinkBox.Size = UDim2.new(1, -32, 0, 30)
-kLinkBox.Position = UDim2.fromOffset(16, 162)
-kLinkBox.BackgroundColor3 = C.Card
-kLinkBox.TextColor3 = C.Text
-kLinkBox.PlaceholderText = "Link4M mới sẽ hiện ở đây..."
-kLinkBox.PlaceholderColor3 = C.SubText
-kLinkBox.TextSize = 9
-kLinkBox.Text = ""
-kLinkBox.ClearTextOnFocus = false
-kLinkBox.ZIndex = 151
-kLinkBox.Parent = KeyWindow
-corner(kLinkBox, 7)
-stroke(kLinkBox, C.Border, 1, 0.4)
-
-local kLinkStatus = Instance.new("TextLabel", KeyWindow)
-kLinkStatus.Position = UDim2.fromOffset(16, 196)
-kLinkStatus.Size = UDim2.new(1, -32, 0, 36)
-kLinkStatus.BackgroundTransparency = 1
-kLinkStatus.Text = ""
-kLinkStatus.TextColor3 = C.SubText
-kLinkStatus.Font = getFonts().Body
-kLinkStatus.TextSize = 8
-kLinkStatus.TextWrapped = true
-kLinkStatus.TextXAlignment = Enum.TextXAlignment.Left
-kLinkStatus.ZIndex = 151
-
-local kStatus = Instance.new("TextLabel", KeyWindow)
-kStatus.Position = UDim2.fromOffset(16, 236)
-kStatus.Size = UDim2.new(1, -32, 0, 44)
-kStatus.BackgroundTransparency = 1
-kStatus.Text = ""
-kStatus.TextColor3 = C.SubText
-kStatus.Font = getFonts().Body
-kStatus.TextSize = 8
-kStatus.TextWrapped = true
-kStatus.TextXAlignment = Enum.TextXAlignment.Left
-kStatus.ZIndex = 151
-
---==================================================
--- MAIN WINDOW
---==================================================
-Window = Instance.new("Frame", GUI)
+-- Main Window
+local Window = Instance.new("Frame", GUI)
 Window.Name = "MainWindow"
 Window.AnchorPoint = Vector2.new(0.5, 0.5)
 Window.Position = UDim2.new(0.5, 0, 0.48, 0)
-Window.Size = UDim2.fromOffset(460, 290)
+Window.Size = UDim2.fromOffset(480, 320)
 Window.BackgroundColor3 = C.Bg
 Window.BackgroundTransparency = 0.04
 Window.BorderSizePixel = 0
 Window.ClipsDescendants = true
 Window.Active = true
-Window.Visible = false
 Window.ZIndex = 10
 corner(Window, 14)
 stroke(Window, C.Accent, 1.2, 0.25)
 
-Banner = Instance.new("ImageLabel", Window)
-Banner.Name = "Banner"
+local Banner = Instance.new("ImageLabel", Window)
 Banner.Size = UDim2.new(1, 0, 1, 0)
 Banner.BackgroundTransparency = 1
 Banner.Image = "rbxassetid://13506125449"
@@ -1203,8 +927,7 @@ corner(Top, 14)
 makeDraggable(Window, Top)
 gradient(Top, C.Panel, Color3.fromRGB(24, 28, 46), 0)
 
-Avatar = Instance.new("ImageLabel", Top)
-Avatar.Name = "Avatar"
+local Avatar = Instance.new("ImageLabel", Top)
 Avatar.Size = UDim2.fromOffset(28, 28)
 Avatar.Position = UDim2.fromOffset(8, 6)
 Avatar.BackgroundColor3 = C.Card
@@ -1214,38 +937,36 @@ corner(Avatar, 14)
 stroke(Avatar, C.Accent, 1.2, 0.2)
 
 local Title = Instance.new("TextLabel", Top)
-Title.Size = UDim2.new(0, 150, 0, 18)
+Title.Size = UDim2.new(0, 220, 0, 18)
 Title.Position = UDim2.fromOffset(44, 3)
 Title.BackgroundTransparency = 1
-Title.Text = "MEGA KAMEREON • v3.6"
+Title.Text = "FIND THE ANOMALY • v1.0"
 Title.TextColor3 = C.Text
 Title.Font = getFonts().Title
-Title.TextSize = 10
+Title.TextSize = 11
 Title.TextXAlignment = Enum.TextXAlignment.Left
-Title.Active = false
 
 local SubTitle = Instance.new("TextLabel", Top)
-SubTitle.Size = UDim2.new(0, 150, 0, 14)
+SubTitle.Size = UDim2.new(0, 220, 0, 14)
 SubTitle.Position = UDim2.fromOffset(44, 20)
 SubTitle.BackgroundTransparency = 1
-SubTitle.Text = "Premium Glass UI • 1 Key 1 Device"
+SubTitle.Text = "Rick X Coda • Anomaly Detector"
 SubTitle.TextColor3 = C.SubText
 SubTitle.Font = getFonts().Body
 SubTitle.TextSize = 8
 SubTitle.TextXAlignment = Enum.TextXAlignment.Left
-SubTitle.Active = false
 
-RoleBadge = Instance.new("TextLabel", Top)
-RoleBadge.Size = UDim2.fromOffset(115, 20)
-RoleBadge.Position = UDim2.new(0, 200, 0.5, -10)
-RoleBadge.BackgroundColor3 = C.Card
-RoleBadge.TextColor3 = C.Accent
-RoleBadge.Text = "VAI TRÒ: ..."
-RoleBadge.Font = getFonts().Bold
-RoleBadge.TextSize = 8
-RoleBadge.ZIndex = 13
-RoleBadge.Parent = Top
-corner(RoleBadge, 6)
+local CounterBadge = Instance.new("TextLabel", Top)
+CounterBadge.Size = UDim2.fromOffset(110, 20)
+CounterBadge.Position = UDim2.new(0, 240, 0.5, -10)
+CounterBadge.BackgroundColor3 = C.Card
+CounterBadge.TextColor3 = C.Accent
+CounterBadge.Text = "ANOMALY: 0"
+CounterBadge.Font = getFonts().Bold
+CounterBadge.TextSize = 8
+CounterBadge.ZIndex = 13
+CounterBadge.Parent = Top
+corner(CounterBadge, 6)
 
 local Power = Instance.new("TextButton", Top)
 Power.Size = UDim2.fromOffset(26, 26)
@@ -1261,7 +982,7 @@ corner(Power, 7)
 
 local Sidebar = Instance.new("ScrollingFrame", Window)
 Sidebar.Position = UDim2.fromOffset(0, 40)
-Sidebar.Size = UDim2.fromOffset(86, 222)
+Sidebar.Size = UDim2.fromOffset(90, 252)
 Sidebar.BackgroundColor3 = C.Sidebar
 Sidebar.BackgroundTransparency = getGlassTransparency()
 Sidebar.BorderSizePixel = 0
@@ -1275,7 +996,7 @@ Sidebar.Parent = Window
 local sl = Instance.new("UIListLayout", Sidebar); sl.Padding = UDim.new(0, 5); sl.SortOrder = Enum.SortOrder.LayoutOrder
 local sp = Instance.new("UIPadding", Sidebar); sp.PaddingTop = UDim.new(0, 8); sp.PaddingLeft = UDim.new(0, 5); sp.PaddingRight = UDim.new(0, 5)
 
-ActiveIndicator = Instance.new("Frame")
+local ActiveIndicator = Instance.new("Frame")
 ActiveIndicator.Size = UDim2.new(0, 3, 0, 24)
 ActiveIndicator.Position = UDim2.new(0, 1, 0, 48)
 ActiveIndicator.BackgroundColor3 = C.Accent
@@ -1285,8 +1006,8 @@ ActiveIndicator.Parent = Window
 corner(ActiveIndicator, 2)
 
 local Right = Instance.new("Frame")
-Right.Position = UDim2.fromOffset(86, 40)
-Right.Size = UDim2.new(1, -86, 1, -68)
+Right.Position = UDim2.fromOffset(90, 40)
+Right.Size = UDim2.new(1, -90, 1, -68)
 Right.BackgroundColor3 = C.Panel
 Right.BackgroundTransparency = getGlassTransparency() + 0.05
 Right.BorderSizePixel = 0
@@ -1294,7 +1015,7 @@ Right.ZIndex = 11
 Right.Parent = Window
 corner(Right, 8)
 
-Body = Instance.new("ScrollingFrame", Right)
+local Body = Instance.new("ScrollingFrame", Right)
 Body.Size = UDim2.fromScale(1, 1)
 Body.BackgroundTransparency = 1
 Body.BorderSizePixel = 0
@@ -1314,8 +1035,8 @@ bp.PaddingTop = UDim.new(0, 8); bp.PaddingBottom = UDim.new(0, 10)
 local bl = Instance.new("UIListLayout", Body); bl.Padding = UDim.new(0, 6); bl.SortOrder = Enum.SortOrder.LayoutOrder
 
 local Bottom = Instance.new("Frame")
-Bottom.Position = UDim2.new(0, 86, 1, -28)
-Bottom.Size = UDim2.new(1, -86, 0, 28)
+Bottom.Position = UDim2.new(0, 90, 1, -28)
+Bottom.Size = UDim2.new(1, -90, 0, 28)
 Bottom.BackgroundColor3 = C.Sidebar
 Bottom.BackgroundTransparency = getGlassTransparency()
 Bottom.BorderSizePixel = 0
@@ -1327,19 +1048,18 @@ btl.HorizontalAlignment = Enum.HorizontalAlignment.Center
 btl.VerticalAlignment = Enum.VerticalAlignment.Center
 btl.Padding = UDim.new(0, 5)
 
-FAB = Instance.new("TextButton", GUI)
+local FAB = Instance.new("TextButton", GUI)
 FAB.Name = "FAB"
 FAB.AnchorPoint = Vector2.new(1, 0)
 FAB.Size = UDim2.fromOffset(46, 46)
 FAB.Position = UDim2.new(1, -14, 0, 62)
 FAB.BackgroundColor3 = C.Panel
 FAB.BackgroundTransparency = 0.08
-FAB.Text = "⚡"
+FAB.Text = "👁"
 FAB.TextColor3 = C.Accent
-FAB.TextSize = 22
+FAB.TextSize = 20
 FAB.Font = Enum.Font.GothamBold
 FAB.AutoButtonColor = false
-FAB.Visible = false
 FAB.ZIndex = 100
 corner(FAB, 23)
 stroke(FAB, C.Accent, 1.6, 0.15)
@@ -1348,6 +1068,7 @@ makeDraggable(FAB, FAB)
 --==================================================
 -- UI BUILDERS
 --==================================================
+local toggleCallbacks = {}
 local function syncToggles()
     for _, r in pairs(toggleCallbacks) do pcall(r) end
 end
@@ -1396,14 +1117,14 @@ local function toggle(parent, label, key, cb)
     txt.TextXAlignment = Enum.TextXAlignment.Left
     txt.TextWrapped = true
 
-    local track = Instance.new("Frame", card)
-    track.Size = UDim2.fromOffset(34, 18)
-    track.Position = UDim2.new(1, -40, 0.5, -9)
-    track.BackgroundColor3 = Color3.fromRGB(45, 52, 75)
-    track.BorderSizePixel = 0
-    corner(track, 9)
+    local trackF = Instance.new("Frame", card)
+    trackF.Size = UDim2.fromOffset(34, 18)
+    trackF.Position = UDim2.new(1, -40, 0.5, -9)
+    trackF.BackgroundColor3 = Color3.fromRGB(45, 52, 75)
+    trackF.BorderSizePixel = 0
+    corner(trackF, 9)
 
-    local knob = Instance.new("Frame", track)
+    local knob = Instance.new("Frame", trackF)
     knob.Size = UDim2.fromOffset(14, 14)
     knob.Position = UDim2.new(0, 2, 0.5, -7)
     knob.BackgroundColor3 = Color3.new(1, 1, 1)
@@ -1415,36 +1136,36 @@ local function toggle(parent, label, key, cb)
     hit.BackgroundTransparency = 1
     hit.Text = ""
 
-    local function readToggleState()
+    local function readState()
         if key == "ShowBanner" then return UI_CFG.ShowBanner end
         if key == "ShowAvatar" then return UI_CFG.ShowAvatar end
         return S[key] or false
     end
-    local on = readToggleState()
+    local on = readState()
     local function render(anim)
         local goalTrack = on and C.Accent or Color3.fromRGB(45, 52, 75)
         local goalKnob = on and UDim2.new(1, -16, 0.5, -7) or UDim2.new(0, 2, 0.5, -7)
         local goalStroke = on and C.Accent or C.Border
         if anim then
-            TweenService:Create(track, TweenInfo.new(0.18), {BackgroundColor3 = goalTrack}):Play()
+            TweenService:Create(trackF, TweenInfo.new(0.18), {BackgroundColor3 = goalTrack}):Play()
             TweenService:Create(knob, TweenInfo.new(0.18, Enum.EasingStyle.Back), {Position = goalKnob}):Play()
             TweenService:Create(st, TweenInfo.new(0.18), {Color = goalStroke}):Play()
         else
-            track.BackgroundColor3 = goalTrack; knob.Position = goalKnob; st.Color = goalStroke
+            trackF.BackgroundColor3 = goalTrack; knob.Position = goalKnob; st.Color = goalStroke
         end
     end
     render(false)
     toggleCallbacks[key] = function()
-        on = readToggleState()
+        on = readState()
         render(true)
     end
 
     hit.MouseButton1Click:Connect(function()
-        S[key] = not readToggleState()
+        S[key] = not readState()
         on = S[key]
         render(true)
         if cb then pcall(cb, S[key]) end
-        on = readToggleState()
+        on = readState()
         render(true)
     end)
     return card
@@ -1544,61 +1265,52 @@ local function settingsChoices(title, values, current, setter)
 end
 
 local function clearBody()
-    debugRefreshId += 1
     for _, v in ipairs(Body:GetChildren()) do
         if v ~= bl and v ~= bp then v:Destroy() end
     end
 end
 
 --==================================================
--- CONFIG SAVE / LOAD
+-- CONFIG
 --==================================================
 local CONFIG_KEYS = {
-    "ESP_Seeker", "ESP_Hider", "ESPDistance", "Tracer", "DangerAlert", "ESPMaxDist",
-    "TrueInvisible", "Freeze", "AutoEscape", "AimLock", "AutoShoot", "AimFOV", "AimMaxDist",
-    "HitboxExpander", "HitboxSize", "WalkEnabled", "WalkSpeed", "JumpEnabled", "JumpPower",
-    "InfiniteJump", "Noclip", "Fly", "FlySpeed", "AntiAFK", "AntiVoid", "AntiKick",
-    "ShowBanner", "ShowAvatar"
+    "ESP_Passengers", "ESP_Anomaly", "ESP_Distance", "ESP_Tracer", "ESP_MaxDist", "ESP_Names",
+    "Tell_LimbCount", "Tell_HeadCount", "Tell_ExtraParts", "Tell_Transparent", "Tell_NoShadow",
+    "Tell_WeirdMaterial", "Tell_WeirdColor", "Tell_CustomFace", "Tell_NoClothing",
+    "Tell_Floating", "Tell_Anchored", "Tell_WrongFacing", "Tell_SpeedAbnormal",
+    "Tell_ScaleAbnormal", "Tell_Duplicate",
+    "MinTellsRequired",
+    "AimLock", "AutoShoot", "AimFOV", "AimMaxDist", "AimSmooth",
+    "AutoScan", "AutoQueue", "AutoReport", "AntiAFK",
 }
 local function saveConfig()
-    if not HAS_FILE_IO then
-        toast("Config", "Executor không hỗ trợ ghi file", C.Red)
-        return false
-    end
-    local data = {version = 1, settings = {}, ui = {}}
-    for _, key in ipairs(CONFIG_KEYS) do
-        if key == "ShowBanner" then data.settings[key] = UI_CFG.ShowBanner
-        elseif key == "ShowAvatar" then data.settings[key] = UI_CFG.ShowAvatar
-        else data.settings[key] = S[key] end
-    end
+    if not HAS_FILE_IO then toast("Config", "Executor không hỗ trợ file", C.Red); return end
+    local data = { version = 1, settings = {}, ui = {} }
+    for _, k in ipairs(CONFIG_KEYS) do data.settings[k] = S[k] end
     data.ui = {
         ScaleMode = UI_CFG.ScaleMode, ThemeName = UI_CFG.ThemeName,
         GlassMode = UI_CFG.GlassMode, FontMode = UI_CFG.FontMode,
-        ToggleKey = UI_CFG.ToggleKey
+        ToggleKey = UI_CFG.ToggleKey,
+        ShowBanner = UI_CFG.ShowBanner, ShowAvatar = UI_CFG.ShowAvatar,
     }
     local ok, encoded = pcall(function() return HttpService:JSONEncode(data) end)
-    if not ok then toast("Config", "Không thể mã hoá cấu hình", C.Red); return false end
+    if not ok then toast("Config", "Encode lỗi", C.Red); return end
     local wrote = pcall(writefile, CONFIG_FILE, encoded)
-    toast("Config", wrote and "Đã lưu cấu hình" or "Không thể ghi file cấu hình", wrote and C.Green or C.Red)
-    return wrote
+    toast("Config", wrote and "Đã lưu cấu hình" or "Ghi file lỗi", wrote and C.Green or C.Red)
 end
 
 local function loadConfig()
     if not HAS_FILE_IO then return false end
-    local okExists, exists = pcall(isfile, CONFIG_FILE)
-    if not okExists or not exists then return false end
-    local okRead, raw = pcall(readfile, CONFIG_FILE)
-    if not okRead or type(raw) ~= "string" then return false end
-    local okDecode, data = pcall(function() return HttpService:JSONDecode(raw) end)
-    if not okDecode or type(data) ~= "table" or type(data.settings) ~= "table" then return false end
-    for _, key in ipairs(CONFIG_KEYS) do
-        local value = data.settings[key]
-        if key == "ShowBanner" then
-            if type(value) == "boolean" then UI_CFG.ShowBanner = value; Banner.Visible = value; kBg.Visible = value end
-        elseif key == "ShowAvatar" then
-            if type(value) == "boolean" then UI_CFG.ShowAvatar = value; Avatar.Visible = value end
-        elseif type(S[key]) == "boolean" and type(value) == "boolean" then S[key] = value
-        elseif type(S[key]) == "number" and type(value) == "number" then S[key] = math.clamp(value, 0, 10000) end
+    local okE, exists = pcall(isfile, CONFIG_FILE)
+    if not okE or not exists then return false end
+    local okR, raw = pcall(readfile, CONFIG_FILE)
+    if not okR then return false end
+    local okD, data = pcall(function() return HttpService:JSONDecode(raw) end)
+    if not okD or type(data) ~= "table" or type(data.settings) ~= "table" then return false end
+    for _, k in ipairs(CONFIG_KEYS) do
+        local v = data.settings[k]
+        if type(S[k]) == "boolean" and type(v) == "boolean" then S[k] = v
+        elseif type(S[k]) == "number" and type(v) == "number" then S[k] = math.clamp(v, 0, 10000) end
     end
     local ui = type(data.ui) == "table" and data.ui or {}
     if ui.ScaleMode == "Nhỏ" or ui.ScaleMode == "Vừa" or ui.ScaleMode == "Lớn" then UI_CFG.ScaleMode = ui.ScaleMode end
@@ -1606,6 +1318,8 @@ local function loadConfig()
     if ui.GlassMode == "Đậm" or ui.GlassMode == "Kính" or ui.GlassMode == "Mờ" then UI_CFG.GlassMode = ui.GlassMode end
     if FONTS[ui.FontMode] then UI_CFG.FontMode = ui.FontMode end
     if ui.ToggleKey == "RightShift" or ui.ToggleKey == "F2" or ui.ToggleKey == "LeftCtrl" then UI_CFG.ToggleKey = ui.ToggleKey end
+    if type(ui.ShowBanner) == "boolean" then UI_CFG.ShowBanner = ui.ShowBanner; Banner.Visible = ui.ShowBanner end
+    if type(ui.ShowAvatar) == "boolean" then UI_CFG.ShowAvatar = ui.ShowAvatar; Avatar.Visible = ui.ShowAvatar end
     updateScale()
     return true
 end
@@ -1614,12 +1328,12 @@ end
 -- TABS
 --==================================================
 local tabs = {
-    {key="ESP",      label="🎯 ESP"},
-    {key="HIDER",    label="🛡 HIDER"},
-    {key="SEEKER",   label="🔫 SEEKER"},
-    {key="SETTINGS", label="⚙ CÀI ĐẶT"},
-    {key="DEBUG",    label="📊 DEBUG"},
-    {key="SAFE",     label="🛡 ANTI-BAN"}
+    { key = "ESP",    label = "🎯 ESP" },
+    { key = "DETECT", label = "🔍 DETECT" },
+    { key = "AIM",    label = "🎯 AIM" },
+    { key = "AUTO",   label = "⚡ AUTO" },
+    { key = "DEBUG",  label = "📊 DEBUG" },
+    { key = "SETTINGS", label = "⚙ SETTINGS" },
 }
 local sideButtons = {}
 local currentTab = "ESP"
@@ -1644,183 +1358,154 @@ local function renderTab(tab)
     }):Play()
 
     if tab == "ESP" then
-        groupTitle("HIỂN THỊ VAI TRÒ")
+        groupTitle("ESP PASSENGERS")
         local g = grid()
-        toggle(g, "ESP Seeker (Cam)", "ESP_Seeker")
-        toggle(g, "ESP Hider (Xanh)", "ESP_Hider")
-        toggle(g, "Khoảng cách [m]", "ESPDistance")
-        toggle(g, "Tracer Line", "Tracer")
-        toggle(g, "Cảnh báo Seeker", "DangerAlert")
-        choices("TẦM ESP", {250, 400, 500, 800}, "ESPMaxDist")
+        toggle(g, "ESP Người thường", "ESP_Passengers")
+        toggle(g, "ESP Anomaly (Đỏ)", "ESP_Anomaly")
+        toggle(g, "Khoảng cách [m]", "ESP_Distance")
+        toggle(g, "Tên nhân vật", "ESP_Names")
+        toggle(g, "Tracer Line", "ESP_Tracer")
+        choices("TẦM ESP", {150, 250, 400, 700}, "ESP_MaxDist")
 
         groupTitle("THAO TÁC")
         local g2 = grid()
-        action(g2, "Quét lại vai trò", function()
-            refreshRoles(true); clearESP(); updateESP(); syncToggles()
-            toast("ESP", "Đã quét lại vai trò", C.Accent)
+        action(g2, "Quét lại entity", function()
+            lastEntityScan = 0
+            refreshEntityList()
+            analyzeAllEntities()
+            toast("ESP", "Đã quét lại " .. tostring(#Players:GetPlayers()) .. " player", C.Accent)
         end, C.Accent)
         action(g2, "Tắt toàn bộ ESP", function()
-            S.ESP_Seeker = false; S.ESP_Hider = false; S.Tracer = false; S.DangerAlert = false
-            clearESP(); clearTracers(); syncToggles()
-            toast("ESP", "Đã tắt toàn bộ ESP", C.Red)
+            S.ESP_Passengers = false; S.ESP_Anomaly = false; S.ESP_Tracer = false
+            clearESP(); syncToggles()
+            toast("ESP", "Đã tắt hết ESP", C.Red)
         end, C.Red)
 
-    elseif tab == "HIDER" then
-        groupTitle("ẨN MÌNH & KHOÁ")
-        local g = grid()
-        toggle(g, "Tàng hình thực sự", "TrueInvisible", function(v)
-            if v then clickGameButton({"tàng hình","tang hinh","invisible"}); toast("Tàng hình","Đã bật",C.Accent)
-            else restoreCharAppearance(); toast("Tàng hình","Đã tắt",C.SubText) end
-        end)
-        toggle(g, "Khoá nhân vật", "Freeze", function(v)
-            clickGameButton({"khoá nhân vật","khóa nhân vật","lock character","freeze"})
-            toast("Khoá", v and "Đã khoá" or "Đã mở", v and C.Gold or C.SubText)
-        end)
-        toggle(g, "Auto Escape", "AutoEscape")
+    elseif tab == "DETECT" then
+        groupTitle("THRESHOLD")
+        choices("SỐ TELL TỐI THIỂU", {1, 2, 3}, "MinTellsRequired")
 
-        groupTitle("DI CHUYỂN")
-        choices("TỐC ĐỘ", {16, 28, 45, 70, 110}, "WalkSpeed")
+        groupTitle("TELL: CƠ THỂ")
         local g1 = grid()
-        toggle(g1, "Bật WalkSpeed", "WalkEnabled")
-        toggle(g1, "Speed Burst", "BurstActive", function(v)
-            if v then burstEnd = os.clock() + 3; local h = hum(); if h then h.WalkSpeed = 85 end; toast("Burst", "Tăng tốc 3s", C.Gold) end
-        end)
-        choices("LỰC NHẢY", {50, 80, 120, 180}, "JumpPower")
+        toggle(g1, "Limb Count", "Tell_LimbCount")
+        toggle(g1, "Head Count", "Tell_HeadCount")
+        toggle(g1, "Extra Parts", "Tell_ExtraParts")
+        toggle(g1, "Scale Abnormal", "Tell_ScaleAbnormal")
+
+        groupTitle("TELL: HÌNH ẢNH")
         local g2 = grid()
-        toggle(g2, "Bật JumpPower", "JumpEnabled")
-        toggle(g2, "Nhảy vô hạn", "InfiniteJump")
-        toggle(g2, "Noclip", "Noclip", function() refreshCharCache() end)
-        choices("TỐC ĐỘ BAY", {30, 60, 100, 160}, "FlySpeed")
-        local gFly = grid()
-        toggle(gFly, "Bật Fly", "Fly", function(v)
-            if not v then clearFly() end
-            toast("Fly", v and "Bật bay" or "Tắt bay", v and C.Accent or C.SubText)
-        end)
+        toggle(g2, "Transparent", "Tell_Transparent")
+        toggle(g2, "No Shadow", "Tell_NoShadow")
+        toggle(g2, "Weird Material", "Tell_WeirdMaterial")
+        toggle(g2, "Weird Color", "Tell_WeirdColor")
+        toggle(g2, "Custom Face", "Tell_CustomFace")
+        toggle(g2, "No Clothing", "Tell_NoClothing")
 
-    elseif tab == "SEEKER" then
-        groupTitle("AIM LOCK & AUTO BẮN")
-        local g = grid()
-        toggle(g, "Aim Lock Hider", "AimLock", function(v) if v then equipGun() end; toast("AimLock", v and "Đã khoá Hider" or "Đã tắt", v and C.Accent or C.SubText) end)
-        toggle(g, "Auto Shoot", "AutoShoot", function(v) if v then equipGun() end; toast("AutoShoot", v and "Đã bật" or "Đã tắt", v and C.Gold or C.SubText) end)
-        choices("TẦM FOV", {80, 150, 220, 360}, "AimFOV")
-
-        groupTitle("HITBOX EXPANDER")
-        local g2 = grid()
-        toggle(g2, "Mở rộng đầu Hider", "HitboxExpander")
-        choices("SIZE", {10, 16, 22, 30}, "HitboxSize")
-
-        groupTitle("HỖ TRỢ NHANH")
+        groupTitle("TELL: VỊ TRÍ & HÀNH VI")
         local g3 = grid()
-        action(g3, "⚡ Tele tới Hider gần nhất", function()
-            local _, hRoot = getNearestHiderInFOV()
-            if not hRoot then
-                local root = hrp()
-                if root then
-                    local bestD = math.huge
-                    for _, pl in ipairs(Players:GetPlayers()) do
-                        if pl ~= LP and getRole(pl) == "Hider" and pl.Character and pl.Character:FindFirstChild("HumanoidRootPart") then
-                            local d = (pl.Character.HumanoidRootPart.Position - root.Position).Magnitude
-                            if d < bestD then bestD = d; hRoot = pl.Character.HumanoidRootPart end
-                        end
-                    end
-                end
+        toggle(g3, "Floating", "Tell_Floating")
+        toggle(g3, "Anchored", "Tell_Anchored")
+        toggle(g3, "Wrong Facing", "Tell_WrongFacing")
+        toggle(g3, "Speed Abnormal", "Tell_SpeedAbnormal")
+        toggle(g3, "Duplicate", "Tell_Duplicate")
+
+        groupTitle("CHẾ ĐỘ")
+        local g4 = grid()
+        action(g4, "Bật tất cả Tell", function()
+            for k in pairs(S) do
+                if type(k) == "string" and k:sub(1, 5) == "Tell_" then S[k] = true end
             end
-            if hRoot then teleportTo(hRoot.Position); equipGun(); toast("Teleport","Đã tele Hider",C.Accent)
-            else toast("Teleport","Không có Hider",C.Red) end
-        end, C.Gold)
-        action(g3, "🔫 Trang bị súng", function()
-            local gun = equipGun()
-            toast("Vũ khí", gun and ("Đã cầm " .. gun.Name) or "Không có súng", gun and C.Green or C.Red)
+            syncToggles()
+            toast("Detect", "Đã bật hết Tell", C.Green)
         end, C.Green)
-
-    elseif tab == "SETTINGS" then
-        groupTitle("GIAO DIỆN & FONT")
-        settingsChoices("CỠ GIAO DIỆN", {"Nhỏ", "Vừa", "Lớn"}, UI_CFG.ScaleMode, function(val)
-            UI_CFG.ScaleMode = val; updateScale()
-            toast("Cài đặt", "Cỡ giao diện: " .. val, C.Accent)
-        end)
-
-        settingsChoices("MÀU CHỦ ĐẠO", {"Cyan", "Purple", "Green", "Gold", "Red"}, UI_CFG.ThemeName, function(val)
-            UI_CFG.ThemeName = val
-            C.Accent = THEMES[val] or THEMES.Cyan
-            C.Accent2 = THEMES[val] or THEMES.Purple
-            local windowStroke = Window:FindFirstChildOfClass("UIStroke")
-            if windowStroke then windowStroke.Color = C.Accent end
-            local keyStroke = KeyWindow:FindFirstChildOfClass("UIStroke")
-            if keyStroke then keyStroke.Color = C.Accent end
-            TweenService:Create(ActiveIndicator, TweenInfo.new(0.2), {BackgroundColor3 = C.Accent}):Play()
-            TweenService:Create(RoleBadge, TweenInfo.new(0.2), {TextColor3 = C.Accent}):Play()
-            toast("Cài đặt", "Màu chủ đạo: " .. val, C.Accent)
-        end)
-
-        settingsChoices("ĐỘ TRONG SUỐT", {"Đậm", "Kính", "Mờ"}, UI_CFG.GlassMode, function(val)
-            UI_CFG.GlassMode = val
-            local g = getGlassTransparency()
-            Top.BackgroundTransparency = g
-            Sidebar.BackgroundTransparency = g
-            Bottom.BackgroundTransparency = g
-            Right.BackgroundTransparency = g + 0.05
-            toast("Cài đặt", "Độ trong suốt: " .. val, C.Accent)
-        end)
-
-        settingsChoices("FONT CHỮ", {"Gotham", "Fredoka", "Code"}, UI_CFG.FontMode, function(val)
-            UI_CFG.FontMode = val
-            Title.Font = getFonts().Title
-            SubTitle.Font = getFonts().Body
-            RoleBadge.Font = getFonts().Bold
-            toast("Cài đặt", "Font: " .. val, C.Accent)
-        end)
-
-        local gSw = grid()
-        toggle(gSw, "Hiện Banner nền", "ShowBanner", function(v)
-            UI_CFG.ShowBanner = v; Banner.Visible = v; kBg.Visible = v
-        end)
-        toggle(gSw, "Hiện Avatar góc trên", "ShowAvatar", function(v)
-            UI_CFG.ShowAvatar = v; Avatar.Visible = v
-        end)
-
-        groupTitle("HỆ THỐNG & KEY")
-        local gSys = grid()
-        settingsChoices("PHÍM ẨN/HIỆN", {"RightShift", "F2", "LeftCtrl"}, UI_CFG.ToggleKey, function(val)
-            UI_CFG.ToggleKey = val
-            toast("Cài đặt", "Phím ẩn/hiện: " .. val, C.Accent)
-        end)
-
-        action(gSys, "Lưu cấu hình", function() saveConfig() end, C.Green)
-        action(gSys, "Tải cấu hình", function()
-            if loadConfig() then syncToggles(); toast("Config", "Đã tải cấu hình", C.Accent)
-            else toast("Config", "Chưa có file", C.Red) end
-        end, C.Accent)
-
-        action(gSys, "Đăng xuất / Đổi Key", function()
-            pcall(clearSavedKey)
-            unlocked = false; uiOpen = false
-            Window.Visible = false; FAB.Visible = false
-            KeyWindow.Visible = true
-            kInput.Text = ""; kLinkBox.Text = ""
-            kStatus.Text = "Đã đăng xuất. Tạo Key mới (Key cũ đã bị khóa 1 lần)."
-            kStatus.TextColor3 = C.SubText
-            toast("Key", "Đã xoá phiên — tạo Key mới để vào", C.Gold)
+        action(g4, "Chỉ Tell chắc chắn", function()
+            -- Tắt các tell dễ false positive
+            S.Tell_Duplicate = false
+            S.Tell_NoClothing = false
+            S.Tell_SpeedAbnormal = false
+            syncToggles()
+            toast("Detect", "Chỉ giữ Tell chắc chắn", C.Gold)
         end, C.Gold)
 
-        action(gSys, "Gỡ Hub sạch", function()
-            if type(_G.MK_Unload) == "function" then _G.MK_Unload() end
+    elseif tab == "AIM" then
+        groupTitle("AIM LOCK")
+        local g = grid()
+        toggle(g, "Aim Lock Anomaly", "AimLock")
+        toggle(g, "Auto Shoot", "AutoShoot")
+        choices("FOV", {80, 150, 220, 360}, "AimFOV")
+        choices("TẦM AIM", {150, 300, 500}, "AimMaxDist")
+
+        groupTitle("AIM SMOOTH")
+        settingsChoices("SMOOTH", {"0.15", "0.25", "0.35", "0.5"}, tostring(S.AimSmooth), function(val)
+            S.AimSmooth = tonumber(val) or 0.35
+            toast("Aim", "Smooth: " .. val, C.Accent)
+        end)
+
+        groupTitle("THAO TÁC")
+        local g2 = grid()
+        action(g2, "Snap ngay tới Anomaly", function()
+            local t = findNearestAnomaly()
+            if t then
+                local cam = Workspace.CurrentCamera
+                if cam then
+                    cam.CFrame = CFrame.new(cam.CFrame.Position, t.root.Position + Vector3.new(0, 0.8, 0))
+                end
+                toast("Aim", "Đã snap tới " .. t.name, C.Green)
+            else
+                toast("Aim", "Không có Anomaly trong FOV", C.Red)
+            end
+        end, C.Green)
+        action(g2, "Bắn Anomaly gần nhất", function()
+            local t = findNearestAnomaly()
+            if t then
+                local char = getChar()
+                local tool = char and char:FindFirstChildOfClass("Tool")
+                if tool then
+                    pcall(function() tool:Activate() end)
+                    simulateClick()
+                    toast("Shoot", "Đã bắn " .. t.name, C.Red)
+                else
+                    toast("Shoot", "Không có vũ khí", C.Red)
+                end
+            else
+                toast("Shoot", "Không có Anomaly", C.Red)
+            end
         end, C.Red)
 
-        groupTitle("THÔNG TIN")
-        local info = Instance.new("TextLabel", Body)
-        info.Size = UDim2.new(1, 0, 0, 44)
-        info.BackgroundColor3 = C.Card; info.BackgroundTransparency = 0.1
-        info.TextColor3 = C.SubText; info.Font = getFonts().Body
-        info.TextSize = 8; info.TextWrapped = true
-        info.TextXAlignment = Enum.TextXAlignment.Left
-        info.Text = "  💎 Mega Kamereon v3.6 • 1 Key – 1 Lần – 1 Thiết Bị\n  🔐 Device ID: " .. DEVICE_ID:sub(1, 8) .. "..." .. DEVICE_ID:sub(-4)
-        corner(info, 8)
+    elseif tab == "AUTO" then
+        groupTitle("TỰ ĐỘNG")
+        local g = grid()
+        toggle(g, "Auto Scan", "AutoScan")
+        toggle(g, "Auto Queue / Chơi lại", "AutoQueue")
+        toggle(g, "Auto Report", "AutoReport")
+
+        groupTitle("THAO TÁC")
+        local g2 = grid()
+        action(g2, "📡 Scan ngay", function()
+            local n = clickButtonByKeywords({"scan", "ping", "quét", "quet", "check", "detect"})
+            toast("Scan", n > 0 and ("Đã bấm " .. n .. " nút") or "Không thấy nút", n > 0 and C.Accent or C.Red)
+        end, C.Accent)
+        action(g2, "▶ Queue ngay", function()
+            local n = clickButtonByKeywords({"ready", "queue", "start", "play"})
+            toast("Queue", n > 0 and "Đã bấm" or "Không thấy nút", n > 0 and C.Accent or C.Red)
+        end, C.Accent)
+        action(g2, "🚨 Report ngay", function()
+            local n = clickButtonByKeywords({"report", "báo cáo", "bao cao", "accuse", "vote"})
+            toast("Report", n > 0 and "Đã bấm" or "Không thấy nút", n > 0 and C.Gold or C.Red)
+        end, C.Gold)
 
     elseif tab == "DEBUG" then
-        groupTitle("TRẠNG THÁI NGƯỜI CHƠI")
+        groupTitle("ANOMALY HIỆN TẠI")
+        local info = Instance.new("TextLabel", Body)
+        info.Size = UDim2.new(1, 0, 0, 20)
+        info.BackgroundColor3 = C.Card; info.BackgroundTransparency = 0.1
+        info.TextColor3 = C.Accent; info.Font = getFonts().Bold
+        info.TextSize = 9; info.TextXAlignment = Enum.TextXAlignment.Left
+        info.Text = "  Đang quét... (chờ 1s)"
+        corner(info, 6)
+
         local sc = Instance.new("ScrollingFrame", Body)
-        sc.Size = UDim2.new(1, 0, 0, 130)
+        sc.Size = UDim2.new(1, 0, 0, 160)
         sc.BackgroundColor3 = C.Card; sc.BackgroundTransparency = 0.1
         sc.BorderSizePixel = 0; sc.ScrollBarThickness = 2
         sc.Active = true; sc.ScrollingEnabled = true
@@ -1831,70 +1516,121 @@ local function renderTab(tab)
         local list = Instance.new("UIListLayout", sc); list.Padding = UDim.new(0, 2)
         local pad = Instance.new("UIPadding", sc); pad.PaddingLeft = UDim.new(0, 5); pad.PaddingTop = UDim.new(0, 3)
 
-        local function fillList()
+        local refreshDebug
+        refreshDebug = function()
             if not sc or not sc.Parent then return end
             for _, ch in ipairs(sc:GetChildren()) do
                 if ch:IsA("TextLabel") then ch:Destroy() end
             end
-            for _, pl in ipairs(Players:GetPlayers()) do
-                local role = getRole(pl)
-                local gun = findPlayerGun(pl)
+            local anomalyCount = 0
+            local total = 0
+            for model, info2 in pairs(entities) do
+                total += 1
+                if info2.analysis and info2.analysis.isAnomaly then anomalyCount += 1 end
                 local lbl = Instance.new("TextLabel", sc)
-                lbl.Size = UDim2.new(1, -4, 0, 17)
+                lbl.Size = UDim2.new(1, -4, 0, 30)
                 lbl.BackgroundTransparency = 1
-                lbl.Text = string.format("%s | %s | Gun: %s", pl.Name, role, gun and gun.Name or "-")
-                lbl.TextColor3 = role == "Seeker" and C.Orange or (role == "Hider" and C.Green or C.SubText)
-                lbl.Font = getFonts().Body; lbl.TextSize = 8
+                local isAn = info2.analysis and info2.analysis.isAnomaly
+                local tags = {}
+                if info2.analysis then
+                    for _, t in ipairs(info2.analysis.tells) do
+                        table.insert(tags, t.name)
+                    end
+                end
+                local tagStr = #tags > 0 and (" [" .. table.concat(tags, ",") .. "]") or ""
+                lbl.Text = string.format("%s • %s%s", info2.name, isAn and "ANOMALY" or "OK", tagStr)
+                lbl.TextColor3 = isAn and C.Red or C.Green
+                lbl.Font = getFonts().Body
+                lbl.TextSize = 8
                 lbl.TextXAlignment = Enum.TextXAlignment.Left
+                lbl.TextWrapped = true
             end
+            info.Text = string.format("  Entities: %d • Anomaly: %d", total, anomalyCount)
+            CounterBadge.Text = "ANOMALY: " .. anomalyCount
+            CounterBadge.TextColor3 = anomalyCount > 0 and C.Red or C.Green
         end
-        fillList()
+        refreshDebug()
 
-        groupTitle("THAO TÁC DEBUG")
-        local gD = grid()
-        action(gD, "Quét lại vai trò & list", function()
-            refreshRoles(true); fillList(); clearESP(); updateESP()
-            toast("Debug", "Đã cập nhật", C.Accent)
-        end, C.Accent)
-        action(gD, "Bật ESP tất cả", function()
-            S.ESP_Seeker = true; S.ESP_Hider = true
-            clearESP(); updateESP(); syncToggles()
+        groupTitle("THAO TÁC")
+        local g3 = grid()
+        action(g3, "Force refresh", function()
+            lastEntityScan = 0
+            refreshEntityList(); analyzeAllEntities(); refreshDebug()
+            toast("Debug", "Đã refresh", C.Accent)
         end, C.Accent)
 
-        local myId = debugRefreshId
+        local loopId = 0
         task.spawn(function()
-            while not unloaded and debugRefreshId == myId and sc.Parent do
-                task.wait(1.2)
-                if debugRefreshId ~= myId or not sc.Parent then break end
-                fillList()
+            while not UNLOADED and currentTab == "DEBUG" and sc.Parent do
+                task.wait(1.0)
+                if UNLOADED or currentTab ~= "DEBUG" or not sc.Parent then break end
+                refreshDebug()
             end
         end)
 
-    elseif tab == "SAFE" then
-        groupTitle("BẢO VỆ & TIỆN ÍCH")
-        local g = grid()
-        toggle(g, "Anti-AFK", "AntiAFK")
-        toggle(g, "Anti-Void", "AntiVoid")
-        toggle(g, "Anti-Kick", "AntiKick")
+    elseif tab == "SETTINGS" then
+        groupTitle("GIAO DIỆN")
+        settingsChoices("CỠ", {"Nhỏ", "Vừa", "Lớn"}, UI_CFG.ScaleMode, function(val)
+            UI_CFG.ScaleMode = val; updateScale()
+            toast("UI", "Cỡ: " .. val, C.Accent)
+        end)
 
-        groupTitle("KÍCH HOẠT NÚT GAME")
-        local gGame = grid()
-        action(gGame, "👻 Bấm Tàng hình", function()
-            local n = clickGameButton({"tàng hình","tang hinh","invisible"})
-            toast("Game Button", n > 0 and "Đã bấm Tàng hình" or "Không thấy nút", n > 0 and C.Accent or C.Red)
+        settingsChoices("MÀU", {"Cyan", "Purple", "Green", "Gold", "Red"}, UI_CFG.ThemeName, function(val)
+            UI_CFG.ThemeName = val
+            C.Accent = THEMES[val] or THEMES.Red
+            C.Accent2 = THEMES[val] or THEMES.Purple
+            local ws = Window:FindFirstChildOfClass("UIStroke"); if ws then ws.Color = C.Accent end
+            TweenService:Create(ActiveIndicator, TweenInfo.new(0.2), {BackgroundColor3 = C.Accent}):Play()
+            TweenService:Create(CounterBadge, TweenInfo.new(0.2), {TextColor3 = C.Accent}):Play()
+            toast("UI", "Màu: " .. val, C.Accent)
+        end)
+
+        settingsChoices("GLASS", {"Đậm", "Kính", "Mờ"}, UI_CFG.GlassMode, function(val)
+            UI_CFG.GlassMode = val
+            local g = getGlassTransparency()
+            Top.BackgroundTransparency = g
+            Sidebar.BackgroundTransparency = g
+            Bottom.BackgroundTransparency = g
+            Right.BackgroundTransparency = g + 0.05
+        end)
+
+        settingsChoices("FONT", {"Gotham", "Fredoka", "Code"}, UI_CFG.FontMode, function(val)
+            UI_CFG.FontMode = val
+            Title.Font = getFonts().Title
+            SubTitle.Font = getFonts().Body
+            CounterBadge.Font = getFonts().Bold
+            toast("UI", "Font: " .. val, C.Accent)
+        end)
+
+        local gSw = grid()
+        toggle(gSw, "Banner nền", "ShowBanner", function(v)
+            UI_CFG.ShowBanner = v; Banner.Visible = v
+        end)
+        toggle(gSw, "Avatar", "ShowAvatar", function(v)
+            UI_CFG.ShowAvatar = v; Avatar.Visible = v
+        end)
+
+        groupTitle("PHÍM TẮT")
+        settingsChoices("TOGGLE", {"RightShift", "F2", "LeftCtrl"}, UI_CFG.ToggleKey, function(val)
+            UI_CFG.ToggleKey = val
+            toast("UI", "Phím: " .. val, C.Accent)
+        end)
+
+        groupTitle("CONFIG")
+        local gC = grid()
+        action(gC, "Lưu config", function() saveConfig() end, C.Green)
+        action(gC, "Tải config", function()
+            if loadConfig() then syncToggles(); toast("Config", "Đã tải", C.Accent)
+            else toast("Config", "Chưa có file", C.Red) end
         end, C.Accent)
-        action(gGame, "👁 Tiết lộ tất cả", function()
-            local n = clickGameButton({"tiết lộ tất cả","tiet lo tat ca","reveal"})
-            toast("Game Button", n > 0 and "Đã bấm" or "Không thấy nút", n > 0 and C.Gold or C.Red)
+
+        action(gC, "Bật debug log", function()
+            _G.FTA_DEBUG = true
+            toast("Debug", "Debug log ON (F9 xem console)", C.Gold)
         end, C.Gold)
-        action(gGame, "💀 Giết tất cả mọi người", function()
-            local n = clickGameButton({"giết tất cả","giet tat ca","kill all"})
-            toast("Game Button", n > 0 and "Đã bấm" or "Không thấy nút", C.Red)
+        action(gC, "Gỡ Hub", function()
+            if type(_G.FTA_Unload) == "function" then _G.FTA_Unload() end
         end, C.Red)
-        action(gGame, "🔒 Bấm Khoá nhân vật", function()
-            local n = clickGameButton({"khoá nhân vật","khóa nhân vật","lock character"})
-            toast("Game Button", n > 0 and "Đã bấm" or "Không thấy nút", n > 0 and C.Gold or C.Red)
-        end, C.Gold)
     end
 end
 
@@ -1914,6 +1650,7 @@ for i, t in ipairs(tabs) do
     b.MouseButton1Click:Connect(function() renderTab(t.key) end)
 end
 
+-- Bottom quick buttons
 local function quickButton(text, cb)
     local b = Instance.new("TextButton", Bottom)
     b.Size = UDim2.fromOffset(50, 20)
@@ -1926,356 +1663,167 @@ local function quickButton(text, cb)
     b.AutoButtonColor = false
     b.ZIndex = 13
     corner(b, 10); stroke(b, C.Accent, 1, 0.5)
-    b.MouseButton1Click:Connect(cb)
+    b.MouseButton1Click:Connect(function() if cb then pcall(cb) end end)
 end
 
-quickButton("TELE", function()
-    local _, hRoot = getNearestHiderInFOV()
-    if hRoot then teleportTo(hRoot.Position) end
-end)
-quickButton("INVIS", function()
-    S.TrueInvisible = not S.TrueInvisible
-    if S.TrueInvisible then clickGameButton({"tàng hình","invisible"}) else restoreCharAppearance() end
+quickButton("ESP", function()
+    S.ESP_Passengers = not S.ESP_Passengers
+    S.ESP_Anomaly = S.ESP_Passengers
+    if not S.ESP_Passengers then clearESP() end
     syncToggles()
-    toast("Tàng hình", S.TrueInvisible and "Bật" or "Tắt", S.TrueInvisible and C.Accent or C.SubText)
+    toast("ESP", S.ESP_Passengers and "Bật" or "Tắt", S.ESP_Passengers and C.Accent or C.SubText)
 end)
-quickButton("FIX", function()
-    S.Noclip = false; S.Freeze = false
-    clearFly()
-    local c = char()
-    if c then
-        for _, p in ipairs(c:GetDescendants()) do
-            if p:IsA("BasePart") then p.CanCollide = true; p.Anchored = false end
-        end
-    end
-    local h = hum()
-    if h then h.WalkSpeed = 16; h.PlatformStand = false end
-    restoreCharAppearance()
+quickButton("AIM", function()
+    S.AimLock = not S.AimLock
     syncToggles()
-    toast("Fix", "Đã khôi phục nhân vật", C.Green)
+    toast("Aim", S.AimLock and "Bật" or "Tắt", S.AimLock and C.Red or C.SubText)
 end)
-quickButton("SÚNG", function()
-    local g = equipGun()
-    toast("Vũ khí", g and ("Đã cầm " .. g.Name) or "Không có súng", g and C.Green or C.Red)
+quickButton("SCAN", function()
+    local n = clickButtonByKeywords({"scan", "ping", "quét", "quet"})
+    toast("Scan", n > 0 and "Đã bấm" or "Không thấy", n > 0 and C.Accent or C.Red)
+end)
+quickButton("SHOOT", function()
+    local t = findNearestAnomaly()
+    if t then
+        local char = getChar()
+        local tool = char and char:FindFirstChildOfClass("Tool")
+        if tool then pcall(function() tool:Activate() end); simulateClick(); toast("Shoot", "Đã bắn " .. t.name, C.Red)
+        else toast("Shoot", "Không có vũ khí", C.Red) end
+    else toast("Shoot", "Không có Anomaly", C.Red) end
 end)
 
 --==================================================
--- KEY LOGIC
---==================================================
-local lastLinkCreate = 0
-local function onCreateLink4M()
-    -- FIX P1-1: rate limit 60s
-    if os.clock() - lastLinkCreate < 60 then
-        kLinkStatus.Text = "⏳ Vui lòng đợi 60 giây trước khi tạo link mới."
-        kLinkStatus.TextColor3 = C.Gold
-        return
-    end
-    lastLinkCreate = os.clock()
-
-    kLinkStatus.Text = "Đang tạo Key FREETKL và Link4M..."
-    kLinkStatus.TextColor3 = C.Accent
-    kInput.Text = ""
-    kStatus.Text = ""
-
-    task.spawn(function()
-        local key = genRandomKey()
-        local now = os.time()
-        local exp = now + KEY_TTL_SECONDS
-
-        keyDB = keyDB or {}
-        keyDB[key] = {tier = "USER", expires = exp, device = DEVICE_ID, used = false}
-        saveKeyDB(keyDB)
-
-        local displayUrl = KEY_DISPLAY_BASE .. "?key=" .. key .. "&expires=" .. tostring(exp)
-        local short, err = createLink4M(displayUrl)
-
-        if short then
-            local copied = copyToClipboard(short)
-            kLinkBox.Text = short
-            kLinkStatus.Text = copied
-                and "📋 Đã copy link! Hãy mở trình duyệt → vượt quảng cáo → lấy Key → quay lại nhập."
-                or  "Hãy copy link ở ô trên → mở trình duyệt → vượt quảng cáo để lấy Key."
-            kLinkStatus.TextColor3 = C.Accent
-            kStatus.Text = "Key gắn với thiết bị này • Chỉ dùng được 1 lần duy nhất."
-            kStatus.TextColor3 = C.SubText
-            toast("Link4M", "Đã tạo link. Vượt link để lấy Key!", C.Green)
-        else
-            kLinkBox.Text = displayUrl
-            kLinkStatus.Text = "⚠️ Không tạo được Link4M: " .. tostring(err)
-            kLinkStatus.TextColor3 = C.Gold
-            toast("Link4M", "Lỗi API: " .. tostring(err), C.Red)
-        end
-    end)
-end
-
-kCreateLink.MouseButton1Click:Connect(onCreateLink4M)
-
---==================================================
--- UNLOCK / OPEN / CLOSE
+-- OPEN / CLOSE
 --==================================================
 local function setWindowOpen(open)
-    uiOpen = open
+    UI_OPEN = open
     if open then
         Window.Visible = true
         Window.Size = UDim2.fromOffset(0, 0)
-        TweenService:Create(Window, TweenInfo.new(0.22, Enum.EasingStyle.Back), {Size = UDim2.fromOffset(460, 290)}):Play()
+        TweenService:Create(Window, TweenInfo.new(0.22, Enum.EasingStyle.Back), {Size = UDim2.fromOffset(480, 320)}):Play()
         FAB.Text = "−"; FAB.TextColor3 = C.Accent2
     else
         TweenService:Create(Window, TweenInfo.new(0.16), {Size = UDim2.fromOffset(0, 0)}):Play()
-        task.delay(0.17, function() if not uiOpen then Window.Visible = false end end)
-        FAB.Text = "⚡"; FAB.TextColor3 = C.Accent
+        task.delay(0.17, function() if not UI_OPEN then Window.Visible = false end end)
+        FAB.Text = "👁"; FAB.TextColor3 = C.Accent
     end
 end
-
-local function unlockHub(key, tier)
-    unlocked = true
-    KeyWindow.Visible = false
-    FAB.Visible = true
-    refreshRoles(true)
-    renderTab("ESP")
-    setWindowOpen(true)
-    local persisted, persistErr = saveKey(key, tier)
-    if not persisted then
-        if HAS_FILE_IO then
-            toast("Lưu Key", "Không lưu được phiên: " .. tostring(persistErr), C.Red)
-        else
-            toast("Lưu Key", "Executor không hỗ trợ file — phiên chỉ tồn tại trong lần chạy này.", C.Gold)
-        end
-    else
-        toast("Key hợp lệ", "Đã lưu Key trên thiết bị này.", C.Green)
-    end
-end
-
-kVerify.MouseButton1Click:Connect(function()
-    local key = normalizeKey(kInput.Text)
-    if key == "" then
-        kStatus.Text = "❌ Chưa nhập Key!"
-        kStatus.TextColor3 = C.Red
-        return
-    end
-    kVerify.Text = "ĐANG KIỂM TRA..."
-    kVerify.BackgroundColor3 = C.Card
-    kVerify.TextColor3 = C.Accent
-    kStatus.Text = "Đang kiểm tra Key..."
-    kStatus.TextColor3 = C.Accent
-
-    task.spawn(function()
-        local ok, tier, reason = checkKey(key, "redeem")
-        kVerify.Text = "XÁC NHẬN"
-        kVerify.BackgroundColor3 = C.Accent
-        kVerify.TextColor3 = C.Bg
-        if ok then
-            unlockHub(key, tier)
-        else
-            if reason == "expired" then kStatus.Text = "❌ Key này đã hết hạn!"
-            elseif reason == "used" then kStatus.Text = "❌ Key đã được sử dụng rồi (1 lần duy nhất)!"
-            elseif reason == "device" then kStatus.Text = "❌ Key này dành cho thiết bị khác!"
-            elseif reason == "storage" then kStatus.Text = "❌ Executor không lưu được file Key. Hãy bật hỗ trợ file hoặc kiểm tra thư mục."
-            else kStatus.Text = "❌ Key không hợp lệ hoặc chưa vượt Link4M!" end
-            kStatus.TextColor3 = C.Red
-            toast("Key", kStatus.Text, C.Red)
-        end
-    end)
-end)
 
 FAB.MouseButton1Click:Connect(function()
-    if not unlocked or panicMode then return end
-    setWindowOpen(not uiOpen)
+    setWindowOpen(not UI_OPEN)
 end)
 
 Power.MouseButton1Click:Connect(function()
-    if unlocked then
-        setWindowOpen(false)
-        toast("Hệ thống", "Đã ẩn menu — bấm ⚡ để mở lại", C.Accent)
-    end
+    setWindowOpen(false)
+    toast("UI", "Đã ẩn menu — bấm FAB để mở lại", C.Accent)
 end)
 
-UserInputService.InputBegan:Connect(function(input, processed)
-    if processed or not unlocked or unloaded then return end
+track(UserInputService.InputBegan:Connect(function(input, processed)
+    if processed or UNLOADED then return end
     local keyMap = {RightShift = Enum.KeyCode.RightShift, F2 = Enum.KeyCode.F2, LeftCtrl = Enum.KeyCode.LeftControl}
     if input.KeyCode == (keyMap[UI_CFG.ToggleKey] or Enum.KeyCode.RightShift) then
-        setWindowOpen(not uiOpen)
+        setWindowOpen(not UI_OPEN)
     end
-end)
+end))
 
 --==================================================
--- ANTI-BAN & UNLOAD
+-- UNLOAD
 --==================================================
-local function isBanRemoteName(name)
-    if type(name) ~= "string" then return false end
-    local low = name:lower()
-    for _, kw in ipairs({"ban","kick","anticheat","detect","exploit","blacklist"}) do
-        if low:find(kw, 1, true) then return true end
-    end
-    return false
-end
-
-local function setupAntiBan()
-    if antiBanHooked or unloaded then return end
-    antiBanHooked = true
-    if type(hookmetamethod) == "function" and type(getnamecallmethod) == "function" then
-        pcall(function()
-            local old
-            old = hookmetamethod(game, "__namecall", newcclosure(function(self, ...)
-                if unloaded then return old(self, ...) end
-                local method = getnamecallmethod()
-                if method == "Kick" and S.AntiKick then S.BlockedCount += 1; return end
-                if (method == "FireServer" or method == "InvokeServer") then
-                    local isUs = false
-                    if type(checkcaller) == "function" then
-                        local okc, res = pcall(checkcaller); isUs = okc and res
-                    end
-                    if not isUs and typeof(self) == "Instance" and isBanRemoteName(self.Name) then
-                        S.BlockedCount += 1; return
-                    end
-                end
-                return old(self, ...)
-            end))
-        end)
-    end
-end
-
 local function unloadHub()
-    if unloaded then return end
-    unloaded = true
-    S.ESP_Seeker = false; S.ESP_Hider = false; S.Tracer = false; S.DangerAlert = false
-    clearESP(); clearTracers(); clearFly()
-    for head, sz in pairs(origHeadSizes) do
-        if head and head.Parent then pcall(function() head.Size = sz end) end
-    end
-    table.clear(origHeadSizes)
-    restoreCharAppearance()
-    for part, data in pairs(origPartData) do
-        if part and part.Parent then
-            pcall(function()
-                if data.anchored ~= nil then part.Anchored = data.anchored end
-                if data.col ~= nil then part.CanCollide = data.col end
-            end)
-        end
-    end
-    local currentHumanoid = hum()
-    if currentHumanoid then
-        pcall(function()
-            if originalHumanoidData then
-                currentHumanoid.WalkSpeed = originalHumanoidData.WalkSpeed
-                currentHumanoid.JumpPower = originalHumanoidData.JumpPower
-                currentHumanoid.UseJumpPower = originalHumanoidData.UseJumpPower
-                currentHumanoid.PlatformStand = originalHumanoidData.PlatformStand
-            else
-                currentHumanoid.PlatformStand = false
-            end
-        end)
+    if UNLOADED then return end
+    UNLOADED = true
+    clearESP()
+    for k, e in pairs(tracerLines) do
+        if e.line then pcall(function() e.line:Remove() end) end
+        tracerLines[k] = nil
     end
     for _, conn in ipairs(connections) do pcall(function() conn:Disconnect() end) end
     table.clear(connections)
     if GUI then pcall(function() GUI:Destroy() end) end
-    if AlertUI then pcall(function() AlertUI:Destroy() end) end
-    _G.MK_Unload = nil
-    log("Đã gỡ Hub sạch.")
+    _G.FTA_Unload = nil
+    log("Đã gỡ Hub.")
 end
-_G.MK_Unload = unloadHub
+_G.FTA_Unload = unloadHub
 
+--==================================================
+-- MAIN LOOP
+--==================================================
+local lastScanLogic = 0
+local lastAnalyze = 0
+local lastHud = 0
+
+track(RunService.Heartbeat:Connect(function()
+    if UNLOADED then return end
+    local now = os.clock()
+
+    -- Quét entity mỗi 1s
+    refreshEntityList()
+
+    -- Analyze mỗi 0.35s
+    if now - lastAnalyze >= 0.35 then
+        lastAnalyze = now
+        analyzeAllEntities()
+    end
+
+    -- ESP + tracer mỗi frame
+    updateESP()
+    updateTracers()
+
+    -- Aim/Shoot
+    updateAimLock()
+
+    -- Auto actions mỗi 0.25s
+    if now - lastScanLogic >= 0.25 then
+        lastScanLogic = now
+        updateAutoActions()
+    end
+
+    -- HUD
+    if now - lastHud >= 0.8 then
+        lastHud = now
+        local anCount = 0
+        for _, info in pairs(entities) do
+            if info.analysis and info.analysis.isAnomaly then anCount += 1 end
+        end
+        CounterBadge.Text = "ANOMALY: " .. anCount
+        CounterBadge.TextColor3 = anCount > 0 and C.Red or C.Green
+    end
+end))
+
+-- Anti-AFK
 pcall(function()
     track(LP.Idled:Connect(function()
-        if S.AntiAFK and not unloaded then
+        if S.AntiAFK and not UNLOADED then
             local vu = game:GetService("VirtualUser")
             vu:CaptureController(); vu:ClickButton2(Vector2.new())
         end
     end))
 end)
 
-track(UserInputService.JumpRequest:Connect(function()
-    if unloaded or not S.InfiniteJump then return end
-    local h = hum(); if h then h:ChangeState(Enum.HumanoidStateType.Jumping) end
-end))
-
-track(LP.CharacterAdded:Connect(function()
-    clearFly()
-    originalHumanoidData = nil
-    table.clear(charParts); table.clear(origPartData)
-    task.wait(0.6)
-    if unloaded then return end
-    refreshCharCache(); forceCharMods()
-    if unlocked then refreshRoles(true) end
-end))
-
--- FIX P0-2: PlayerRemoving nhận Player (không phải Character). Phải lấy Character.
+-- PlayerRemoving
 track(Players.PlayerRemoving:Connect(function(p)
-    local c = p.Character
-    if c then removeESP(c) end
-    roleCache[p] = nil
-end))
-
-track(RunService.RenderStepped:Connect(function()
-    if unloaded then return end
-    if unlocked then
-        forceCharMods(); updateAimLock(); updateTracers()
-    end
-end))
-
-local lastLogic, lastHud = 0, 0
-track(RunService.Heartbeat:Connect(function()
-    if unloaded then return end
-    local now = os.clock()
-    if S.BurstActive and now >= burstEnd then
-        S.BurstActive = false
-        local h = hum(); if h then h.WalkSpeed = S.WalkEnabled and S.WalkSpeed or 16 end
-        syncToggles()
-    end
-    if unlocked and now - lastLogic >= 0.22 then
-        lastLogic = now
-        refreshRoles(false); updateESP(); updateDangerAlert(); updateHitbox(); updateFly(); updateAutoEscape()
-        local root, h = hrp(), hum()
-        if now - lastSafeCheck >= 0.8 then
-            lastSafeCheck = now
-            if root and h and h.FloorMaterial ~= Enum.Material.Air and root.Position.Y > 5 and not S.Fly then
-                lastSafeCFrame = root.CFrame
-            end
-        end
-        if root and S.AntiVoid and not S.Fly and root.Position.Y < -60 and lastSafeCFrame then
-            root.AssemblyLinearVelocity = Vector3.zero
-            root.CFrame = lastSafeCFrame + Vector3.new(0, 3, 0)
-        end
-    end
-    if unlocked and now - lastHud >= 0.8 then
-        lastHud = now
-        local r = localRole()
-        RoleBadge.Text = r == "Seeker" and "VAI TRÒ: SEEKER" or "VAI TRÒ: HIDER"
-        RoleBadge.TextColor3 = r == "Seeker" and C.Orange or C.Green
-    end
+    if p.Character then removeESP(p.Character) end
 end))
 
 --==================================================
--- KHỞI TẠO
+-- INIT
 --==================================================
-refreshCharCache()
-refreshRoles(true)
-keyDB = loadKeyDB()
+loadConfig()
+updateScale()
+refreshEntityList()
+analyzeAllEntities()
+renderTab("ESP")
 
-KeyWindow.Visible = true
 Window.Visible = false
-FAB.Visible = false
+FAB.Visible = true
 
 task.spawn(function()
-    task.wait(0.3)
-    local saved = loadSavedKey()
-    if saved then
-        local ok, tier = checkKey(saved, "session")
-        if ok then
-            unlockHub(saved, tier)
-            return
-        end
-    end
-    local baseMsg = "ADMIN: không hết hạn. TRIAL: 24 giờ từ lần kích hoạt đầu tiên, khóa 1 thiết bị. Key thường: 1 lần / 1 thiết bị."
-    if not HAS_FILE_IO then
-        baseMsg = baseMsg .. "\n⚠️ Executor không có file I/O — phiên sẽ không tự đăng nhập lần sau."
-    end
-    kStatus.Text = baseMsg
-    kStatus.TextColor3 = C.SubText
+    task.wait(0.5)
+    toast("FTA Hub v1.0", "Nhấn RightShift để mở menu", C.Accent)
+    task.wait(1.0)
+    toast("Detect Engine", "15 loại tell sẵn sàng", C.Green)
+    task.wait(1.0)
+    toast("Mẹo", "Vào tab DEBUG để xem chi tiết từng tell", C.Gold)
 end)
 
-task.delay(1.2, function()
-    if not unloaded then setupAntiBan() end
-end)
-
-log("Đã tải — v3.6: Freeze/Toast/PlayerRemoving fixed, Link4M rate limit, no-file-IO fallback.")
+log("Đã tải — 15 tells, ESP, Aim, Auto, UI MEGA KAMEREON style.")
