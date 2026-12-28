@@ -1,6 +1,6 @@
 --[[
-    MEGA KAMEREON HUB v3.5
-    Fix: nút TẠO LINK4M hiện đúng + Cài đặt màu/font/cỡ + Key 1 lần 1 thiết bị
+    MEGA KAMEREON HUB v3.6
+    Fix: Freeze bug + Toast animation + PlayerRemoving + Rate limit Link4M + no-file-IO fallback
     Tương thích: Delta Executor (Mobile + PC) | Tiếng Việt
 ]]
 
@@ -18,9 +18,14 @@ local PG = LP:WaitForChild("PlayerGui")
 
 local GUI_NAME = "MegaKamereonGui"
 local ALERT_NAME = "MK_Alert"
-local CONFIG_FILE = "mega_kamereon_v35_config.json"
-local KEY_FILE = "mega_kamereon_v35_key.json"
-local KEY_DB_FILE = "mega_kamereon_keys_db.json"
+local CONFIG_FILE = "mega_kamereon_v36_config.json"
+local KEY_FILE = "mega_kamereon_v36_key.json"
+local KEY_DB_FILE = "mega_kamereon_v36_keys_db.json"
+
+_G.MK_DEBUG = _G.MK_DEBUG or false
+local function log(...) if _G.MK_DEBUG then print("[MK] ", ...) end end
+
+local HAS_FILE_IO = (type(writefile) == "function" and type(readfile) == "function")
 
 --==================================================
 -- CẤU HÌNH KEY / LINK4M
@@ -29,13 +34,15 @@ local LINK4M_TOKEN = "6b300e2dbc04c542f6015c9c" -- ĐỔI TOKEN MỚI NẾU ĐÃ
 local KEY_DISPLAY_BASE = "https://nvtzzz190213-oss.github.io/hide-and-seek-script/getkey.html"
 local KEY_TTL_SECONDS = 900 -- 15 phút
 
--- KEY ĐẶC BIỆT: ĐỔI 2 GIÁ TRỊ NÀY TRƯỚC KHI PHÁT HÀNH
+-- ⚠️ KEY ĐẶC BIỆT: ĐỔI 2 GIÁ TRỊ NÀY TRƯỚC KHI PHÁT HÀNH (KHÔNG public trong forum)
 -- ADMIN: không hết hạn; TRIAL: hết hạn sau 24 giờ kể từ lần kích hoạt đầu tiên.
+-- ⚠️ CẢNH BÁO: Đây là client-side, bất kỳ ai đọc script đều biết key.
+--    Muốn key thực sự có giá trị → phải xác thực phía server.
 local ADMIN_KEY = "MK-ADMIN-7X9P-K4WQ"
 local TRIAL_KEY = "MK-TRIAL-24H-8N2D"
 local TRIAL_TTL_SECONDS = 24 * 60 * 60
 
-local FALLBACK_KEYS = {} -- Không để key test công khai
+local FALLBACK_KEYS = {}
 
 -- Gỡ bản cũ
 pcall(function()
@@ -143,7 +150,7 @@ local lastSafeCFrame, burstEnd, lastSafeCheck = nil, 0, 0
 local originalHumanoidData = nil
 local panicMode, unloaded, antiBanHooked = false, false, false
 local flyBV, flyBG, debugRefreshId = nil, nil, 0
-local keyDB, generatedKeys = {}, {}
+local keyDB = {}
 local unlocked, uiOpen = false, false
 
 local GUI, AlertUI, AlertLabel, alertEdges, Window, Body, FAB, ToastContainer
@@ -162,12 +169,22 @@ local function toast(title, msg, color)
     if not ToastContainer or unloaded then return end
     color = color or C.Accent
     local f = getFonts()
-    local frame = Instance.new("Frame")
-    frame.Size = UDim2.new(1, -16, 0, 42)
+
+    -- Outer wrapper: được UIListLayout quản lý vị trí + clip animation
+    local outer = Instance.new("Frame")
+    outer.Size = UDim2.new(1, 0, 0, 42)
+    outer.BackgroundTransparency = 1
+    outer.ClipsDescendants = true
+    outer.ZIndex = 200
+    outer.Parent = ToastContainer
+
+    -- Inner frame: animate vị trí bên trong outer
+    local frame = Instance.new("Frame", outer)
+    frame.Size = UDim2.new(1, -16, 1, 0)
+    frame.Position = UDim2.new(0, 8, 0, 0)
     frame.BackgroundColor3 = C.Panel
     frame.BackgroundTransparency = 0.06
     frame.ZIndex = 200
-    frame.Parent = ToastContainer
     Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
     local st = Instance.new("UIStroke", frame)
     st.Color = color; st.Thickness = 1.2; st.Transparency = 0.25
@@ -194,17 +211,20 @@ local function toast(title, msg, color)
     t2.Font = f.Body; t2.TextSize = 9
     t2.TextXAlignment = Enum.TextXAlignment.Left
 
-    frame.Position = UDim2.new(0, 0, 0, -54)
+    -- Slide in: từ trên xuống (y = -42 → 0) bên trong outer
+    frame.Position = UDim2.new(0, 8, 0, -42)
     TweenService:Create(frame, TweenInfo.new(0.22, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-        Position = UDim2.new(0, 0, 0, 4)
+        Position = UDim2.new(0, 8, 0, 0)
     }):Play()
 
     task.delay(2.6, function()
         if not frame.Parent then return end
         TweenService:Create(frame, TweenInfo.new(0.22), {
-            Position = UDim2.new(0, 0, 0, -54), BackgroundTransparency = 1
+            Position = UDim2.new(0, 8, 0, 42),
+            BackgroundTransparency = 1
         }):Play()
-        task.wait(0.22); frame:Destroy()
+        task.wait(0.22)
+        outer:Destroy()
     end)
 end
 
@@ -265,7 +285,7 @@ local function genRandomKey()
 end
 
 local function loadKeyDB()
-    if type(isfile) ~= "function" or type(readfile) ~= "function" then return {} end
+    if not HAS_FILE_IO then return {} end
     local okE, exists = pcall(isfile, KEY_DB_FILE)
     if not okE or not exists then return {} end
     local okR, raw = pcall(readfile, KEY_DB_FILE)
@@ -275,25 +295,25 @@ local function loadKeyDB()
 end
 
 local function writeJsonFile(path, value)
-    if type(writefile) ~= "function" then return false, "Executor không hỗ trợ writefile" end
+    if not HAS_FILE_IO then return false, "Executor không hỗ trợ ghi file" end
     local okEncode, encoded = pcall(function() return HttpService:JSONEncode(value) end)
     if not okEncode then return false, "Không mã hoá được dữ liệu" end
     local okWrite, writeErr = pcall(writefile, path, encoded)
     if not okWrite then return false, tostring(writeErr) end
     -- Đọc kiểm tra lại để tránh báo lưu thành công giả.
-    if type(readfile) == "function" then
-        local okRead, check = pcall(readfile, path)
-        if not okRead or check ~= encoded then return false, "Không xác minh được file sau khi ghi" end
-    end
+    local okRead, check = pcall(readfile, path)
+    if not okRead or check ~= encoded then return false, "Không xác minh được file sau khi ghi" end
     return true
 end
 
 local function saveKeyDB(db)
+    if not HAS_FILE_IO then return true end -- in-memory mode: coi như OK
     return writeJsonFile(KEY_DB_FILE, db)
 end
 
 local function saveKey(k, tier)
     local info = keyDB and keyDB[normalizeKey(k)] or {}
+    if not HAS_FILE_IO then return true end -- in-memory: bỏ qua persist
     return writeJsonFile(KEY_FILE, {
         key = normalizeKey(k),
         device = DEVICE_ID,
@@ -305,19 +325,18 @@ local function saveKey(k, tier)
 end
 
 local function clearSavedKey()
+    if not HAS_FILE_IO then return end
     writeJsonFile(KEY_FILE, {})
 end
 
 local function loadSavedKey()
-    if type(isfile) ~= "function" or type(readfile) ~= "function" then return nil end
+    if not HAS_FILE_IO then return nil end
     local okE, exists = pcall(isfile, KEY_FILE)
     if not okE or not exists then return nil end
     local okR, raw = pcall(readfile, KEY_FILE)
     if not okR or type(raw) ~= "string" then return nil end
     local okD, data = pcall(function() return HttpService:JSONDecode(raw) end)
     if not okD or type(data) ~= "table" or type(data.key) ~= "string" or data.key == "" then return nil end
-    -- Nếu file DB bị mất nhưng file phiên còn nguyên, khôi phục bản ghi cục bộ
-    -- trên đúng thiết bị; đây là lưu cục bộ, không phải xác thực máy chủ.
     local nk = normalizeKey(data.key)
     if data.device == DEVICE_ID and data.used == true then
         if data.expires and tonumber(data.expires) and tonumber(data.expires) < os.time() then
@@ -350,7 +369,6 @@ local function createLink4M(longUrl)
 end
 
 -- mode: "redeem" (dùng lần đầu) hoặc "session" (tự đăng nhập lại cùng máy)
--- Trả về: ok, tier, reason
 local function checkKey(rawKey, mode)
     local nk = normalizeKey(rawKey)
     if nk == "" then return false, nil, "empty" end
@@ -360,14 +378,11 @@ local function checkKey(rawKey, mode)
         return true, "ADMIN", nil
     end
 
-    -- TRIAL KEY: bắt đầu tính 24 giờ ở lần kích hoạt đầu tiên,
-    -- khóa vào thiết bị đó và giữ trạng thái để tự đăng nhập lại.
+    -- TRIAL KEY: 24 giờ kể từ lần kích hoạt đầu tiên, khóa 1 thiết bị.
     if nk == normalizeKey(TRIAL_KEY) then
         local info = keyDB[nk]
         if not info then
-            if mode ~= "redeem" then
-                return false, nil, "invalid"
-            end
+            if mode ~= "redeem" then return false, nil, "invalid" end
             info = {
                 tier = "TRIAL",
                 expires = os.time() + TRIAL_TTL_SECONDS,
@@ -407,15 +422,11 @@ local function checkKey(rawKey, mode)
             keyDB[nk] = nil; saveKeyDB(keyDB)
             return false, nil, "expired"
         end
-        -- Kiểm tra thiết bị
         if info.device and info.device ~= DEVICE_ID then
             return false, nil, "device"
         end
         if mode == "redeem" then
-            if info.used then
-                return false, nil, "used"
-            end
-            -- Đánh dấu đã dùng cho thiết bị này
+            if info.used then return false, nil, "used" end
             info.used = true
             info.usedAt = os.time()
             info.device = DEVICE_ID
@@ -429,7 +440,6 @@ local function checkKey(rawKey, mode)
             end
             return true, info.tier or "USER", nil
         else
-            -- Session (auto-login lại máy cũ): cần đã used=true
             if info.used then
                 return true, info.tier or "USER", nil
             end
@@ -749,13 +759,17 @@ local function forceCharMods()
         end
     end
 
+    -- FIX P0-1: Bug cũ dùng biến `data` ngoài scope → không mở khoá được nhân vật.
     if S.Freeze then
         for part in pairs(charParts) do
             if part and part.Parent and not part.Anchored then part.Anchored = true end
         end
     else
         for part in pairs(charParts) do
-            if part and part.Parent and data.anchored ~= nil and part.Anchored ~= data.anchored then part.Anchored = data.anchored end
+            local d = origPartData[part]
+            if part and part.Parent and d and d.anchored ~= nil and part.Anchored ~= d.anchored then
+                part.Anchored = d.anchored
+            end
         end
     end
 
@@ -982,14 +996,18 @@ local function gradient(obj, c1, c2, rot)
     g.Color = ColorSequence.new(c1 or C.Accent, c2 or C.Accent2); g.Rotation = rot or 0; g.Parent = obj; return g
 end
 
+-- Toast container: auto-size dọc theo UIListLayout
 ToastContainer = Instance.new("Frame")
 ToastContainer.Name = "MK_Toasts"
-ToastContainer.Size = UDim2.new(0, 260, 0, 90)
+ToastContainer.Size = UDim2.new(0, 260, 0, 0)
 ToastContainer.Position = UDim2.new(0.5, -130, 0, 46)
-ToastContainer.BackgroundTransparency = 1; ToastContainer.ZIndex = 199
+ToastContainer.BackgroundTransparency = 1
+ToastContainer.ZIndex = 199
+ToastContainer.AutomaticSize = Enum.AutomaticSize.Y
 ToastContainer.Parent = GUI
 local tcl = Instance.new("UIListLayout", ToastContainer)
 tcl.Padding = UDim.new(0, 4)
+tcl.SortOrder = Enum.SortOrder.LayoutOrder
 
 local dragState = nil
 local function makeDraggable(frame, handle)
@@ -1015,7 +1033,7 @@ track(UserInputService.InputEnded:Connect(function(input)
 end))
 
 --==================================================
--- KEY WINDOW (ĐÃ SỬA LỖI C.PURPLE)
+-- KEY WINDOW
 --==================================================
 KeyWindow = Instance.new("Frame", GUI)
 KeyWindow.Name = "KeyWindow"
@@ -1093,7 +1111,6 @@ kVerify.Parent = KeyWindow
 corner(kVerify, 8)
 gradient(kVerify, C.Accent, C.Accent2, 0)
 
--- FIX: dùng C.Accent2 thay vì C.Purple (bị nil)
 local kCreateLink = Instance.new("TextButton", KeyWindow)
 kCreateLink.Size = UDim2.fromOffset(118, 32)
 kCreateLink.Position = UDim2.fromOffset(132, 120)
@@ -1147,7 +1164,7 @@ kStatus.TextXAlignment = Enum.TextXAlignment.Left
 kStatus.ZIndex = 151
 
 --==================================================
--- MAIN WINDOW (CĂN GIỮA + AVATAR + BANNER)
+-- MAIN WINDOW
 --==================================================
 Window = Instance.new("Frame", GUI)
 Window.Name = "MainWindow"
@@ -1200,7 +1217,7 @@ local Title = Instance.new("TextLabel", Top)
 Title.Size = UDim2.new(0, 150, 0, 18)
 Title.Position = UDim2.fromOffset(44, 3)
 Title.BackgroundTransparency = 1
-Title.Text = "MEGA KAMEREON • v3.5"
+Title.Text = "MEGA KAMEREON • v3.6"
 Title.TextColor3 = C.Text
 Title.Font = getFonts().Title
 Title.TextSize = 10
@@ -1488,7 +1505,6 @@ local function choices(title, values, key, onPick)
     refresh()
 end
 
--- Bảng chọn dành cho Cài đặt (không lưu vào S)
 local function settingsChoices(title, values, current, setter)
     groupTitle(title)
     local f = Instance.new("Frame", Body)
@@ -1535,7 +1551,7 @@ local function clearBody()
 end
 
 --==================================================
--- CONFIG SAVE / LOAD (được gọi từ tab CÀI ĐẶT)
+-- CONFIG SAVE / LOAD
 --==================================================
 local CONFIG_KEYS = {
     "ESP_Seeker", "ESP_Hider", "ESPDistance", "Tracer", "DangerAlert", "ESPMaxDist",
@@ -1545,7 +1561,7 @@ local CONFIG_KEYS = {
     "ShowBanner", "ShowAvatar"
 }
 local function saveConfig()
-    if type(writefile) ~= "function" then
+    if not HAS_FILE_IO then
         toast("Config", "Executor không hỗ trợ ghi file", C.Red)
         return false
     end
@@ -1568,7 +1584,7 @@ local function saveConfig()
 end
 
 local function loadConfig()
-    if type(isfile) ~= "function" or type(readfile) ~= "function" then return false end
+    if not HAS_FILE_IO then return false end
     local okExists, exists = pcall(isfile, CONFIG_FILE)
     if not okExists or not exists then return false end
     local okRead, raw = pcall(readfile, CONFIG_FILE)
@@ -1798,7 +1814,7 @@ local function renderTab(tab)
         info.TextColor3 = C.SubText; info.Font = getFonts().Body
         info.TextSize = 8; info.TextWrapped = true
         info.TextXAlignment = Enum.TextXAlignment.Left
-        info.Text = "  💎 Mega Kamereon v3.5 • 1 Key – 1 Lần – 1 Thiết Bị\n  🔐 Device ID: " .. DEVICE_ID:sub(1, 12) .. "..."
+        info.Text = "  💎 Mega Kamereon v3.6 • 1 Key – 1 Lần – 1 Thiết Bị\n  🔐 Device ID: " .. DEVICE_ID:sub(1, 8) .. "..." .. DEVICE_ID:sub(-4)
         corner(info, 8)
 
     elseif tab == "DEBUG" then
@@ -1944,9 +1960,18 @@ quickButton("SÚNG", function()
 end)
 
 --==================================================
--- KEY LOGIC (KHÔNG LỘ KEY TRÊN UI)
+-- KEY LOGIC
 --==================================================
+local lastLinkCreate = 0
 local function onCreateLink4M()
+    -- FIX P1-1: rate limit 60s
+    if os.clock() - lastLinkCreate < 60 then
+        kLinkStatus.Text = "⏳ Vui lòng đợi 60 giây trước khi tạo link mới."
+        kLinkStatus.TextColor3 = C.Gold
+        return
+    end
+    lastLinkCreate = os.clock()
+
     kLinkStatus.Text = "Đang tạo Key FREETKL và Link4M..."
     kLinkStatus.TextColor3 = C.Accent
     kInput.Text = ""
@@ -2011,7 +2036,11 @@ local function unlockHub(key, tier)
     setWindowOpen(true)
     local persisted, persistErr = saveKey(key, tier)
     if not persisted then
-        toast("Lưu Key", "Không lưu được phiên: " .. tostring(persistErr), C.Red)
+        if HAS_FILE_IO then
+            toast("Lưu Key", "Không lưu được phiên: " .. tostring(persistErr), C.Red)
+        else
+            toast("Lưu Key", "Executor không hỗ trợ file — phiên chỉ tồn tại trong lần chạy này.", C.Gold)
+        end
     else
         toast("Key hợp lệ", "Đã lưu Key trên thiết bị này.", C.Green)
     end
@@ -2075,7 +2104,7 @@ end)
 local function isBanRemoteName(name)
     if type(name) ~= "string" then return false end
     local low = name:lower()
-    for _, kw in ipairs({"ban","kick","anticheat","report","detect","exploit","blacklist"}) do
+    for _, kw in ipairs({"ban","kick","anticheat","detect","exploit","blacklist"}) do
         if low:find(kw, 1, true) then return true end
     end
     return false
@@ -2142,7 +2171,7 @@ local function unloadHub()
     if GUI then pcall(function() GUI:Destroy() end) end
     if AlertUI then pcall(function() AlertUI:Destroy() end) end
     _G.MK_Unload = nil
-    print("[Mega Kamereon v3.5] Đã gỡ Hub sạch.")
+    log("Đã gỡ Hub sạch.")
 end
 _G.MK_Unload = unloadHub
 
@@ -2170,8 +2199,11 @@ track(LP.CharacterAdded:Connect(function()
     if unlocked then refreshRoles(true) end
 end))
 
+-- FIX P0-2: PlayerRemoving nhận Player (không phải Character). Phải lấy Character.
 track(Players.PlayerRemoving:Connect(function(p)
-    removeESP(p); roleCache[p] = nil
+    local c = p.Character
+    if c then removeESP(c) end
+    roleCache[p] = nil
 end))
 
 track(RunService.RenderStepped:Connect(function()
@@ -2214,7 +2246,7 @@ track(RunService.Heartbeat:Connect(function()
 end))
 
 --==================================================
--- KHỞI TẠO (AUTO LOGIN CÙNG THIẾT BỊ)
+-- KHỞI TẠO
 --==================================================
 refreshCharCache()
 refreshRoles(true)
@@ -2228,14 +2260,17 @@ task.spawn(function()
     task.wait(0.3)
     local saved = loadSavedKey()
     if saved then
-        -- Auto-login: chỉ hợp lệ nếu đúng thiết bị và key đã used=true
         local ok, tier = checkKey(saved, "session")
         if ok then
             unlockHub(saved, tier)
             return
         end
     end
-    kStatus.Text = "ADMIN: không hết hạn. TRIAL: 24 giờ từ lần kích hoạt đầu tiên, khóa 1 thiết bị. Key thường: 1 lần / 1 thiết bị."
+    local baseMsg = "ADMIN: không hết hạn. TRIAL: 24 giờ từ lần kích hoạt đầu tiên, khóa 1 thiết bị. Key thường: 1 lần / 1 thiết bị."
+    if not HAS_FILE_IO then
+        baseMsg = baseMsg .. "\n⚠️ Executor không có file I/O — phiên sẽ không tự đăng nhập lần sau."
+    end
+    kStatus.Text = baseMsg
     kStatus.TextColor3 = C.SubText
 end)
 
@@ -2243,4 +2278,4 @@ task.delay(1.2, function()
     if not unloaded then setupAntiBan() end
 end)
 
-print("[Mega Kamereon Hub v3.5] Đã tải — hỗ trợ ADMIN không hết hạn, TRIAL 24 giờ và key Link4M.")
+log("Đã tải — v3.6: Freeze/Toast/PlayerRemoving fixed, Link4M rate limit, no-file-IO fallback.")
